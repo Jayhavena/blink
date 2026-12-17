@@ -78,3 +78,12 @@ it('rejects the submit when durable storage fails', async () => {
   const actions = itemActions(async () => { throw new Error('quota') })
   await expect(actions.createItem('保留草稿')).rejects.toThrow('quota')
 })
+
+it('keeps invalid text out of the queue without rejecting valid emoji', async () => {
+  const { actions, state, items } = local()
+  await expect(actions.createItem('x\0')).rejects.toThrow()
+  await expect(actions.createItem('\ud800')).rejects.toThrow()
+  await actions.createItem('💡')
+  expect(state.queue).toHaveLength(1)
+  expect(items()[0].content).toBe('💡')
+})

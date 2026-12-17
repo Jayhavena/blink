@@ -8,13 +8,24 @@ export function openCache(project: string, owner: string) {
     return new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open('blink:' + project, 1)
       request.onupgradeneeded = () => request.result.createObjectStore('accounts')
-      request.onsuccess = () => resolve(request.result)
+      request.onsuccess = () => {
+        const db = request.result
+        db.onclose = () => { connection = undefined }
+        db.onversionchange = () => {
+          db.close()
+          connection = undefined
+        }
+        resolve(db)
+      }
       request.onerror = () => reject(request.error)
     })
   }
 
-  return async (edit?: (state: Snapshot) => void) => {
-    const db = await (connection ??= open())
+  async function access(edit?: (state: Snapshot) => void) {
+    const db = await (connection ??= open().catch(error => {
+      connection = undefined
+      throw error
+    }))
     return new Promise<Snapshot>((resolve, reject) => {
       const tx = db.transaction('accounts', edit ? 'readwrite' : 'readonly')
       const store = tx.objectStore('accounts')
@@ -35,4 +46,9 @@ export function openCache(project: string, owner: string) {
       }
     })
   }
+
+  function close() {
+    void connection?.then(db => db.close(), () => {})
+  }
+  return { access, close }
 }

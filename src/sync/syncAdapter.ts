@@ -78,6 +78,7 @@ export function fromConfig(url?: string, key?: string) {
     const storageKey = 'blink:auth:' + origin
     const db = createClient(origin, key, {
       auth: { storageKey, detectSessionInUrl: false },
+      db: { timeout: 15_000 },
     })
     return createSyncAdapter(db, origin, storageKey)
   } catch {

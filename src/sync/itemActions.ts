@@ -5,6 +5,9 @@ export type Enqueue = (plan: (items: Item[]) => Change | null) => Promise<void>
 
 function trimmed(content: string) {
   if (!content.trim()) throw new Error('内容不能为空')
+  // PostgreSQL text rejects NUL and unpaired UTF-16 surrogates. Reject before
+  // clearing the draft so a malformed paste cannot stall the entire queue.
+  if (content.includes('\0') || /[\uD800-\uDFFF]/u.test(content)) throw new Error('内容含无效字符')
   return content.trim()
 }
 

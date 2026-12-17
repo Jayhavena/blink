@@ -37,16 +37,20 @@ export async function exchange(db: SupabaseClient, owner: string, state: Snapsho
 }
 
 export function connect(db: SupabaseClient, project: string, owner: string, publish: (view: View) => void) {
-  const cache = openCache(project, owner)
-  const tabs = typeof BroadcastChannel === 'function'
-    ? new BroadcastChannel('blink:' + project + ':' + owner) : null
+  const { access: cache, close } = openCache(project, owner)
+  let tabs: BroadcastChannel | undefined
+  try {
+    tabs = new BroadcastChannel('blink:' + project + ':' + owner)
+  } catch { /* Restricted browser contexts can still sync through the server. */ }
   let stopped = false
   let busy = false
   let again = false
   let live = false
+  let initialized = false
   let timer: number
   let items: View['items'] = []
   const actions = itemActions(async plan => {
+    if (stopped) throw new Error('登录状态已变化')
     const saved = await cache(state => {
       if (stopped) throw new Error('登录状态已变化')
       const op = plan(visibleItems(state, owner))
@@ -78,7 +82,8 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     try {
       const local = await cache()
       if (stopped) return
-      if (!navigator.onLine || local.queue.length) show(local)
+      if (!initialized || !navigator.onLine || local.queue.length) show(local)
+      initialized = true
       if (!navigator.onLine) return
       const { rows, acknowledged } = await exchange(db, owner, local)
       if (stopped) return
@@ -118,7 +123,6 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
   window.addEventListener('offline', offline)
   window.addEventListener('focus', wake)
   publish({ items, actions, status: navigator.onLine ? 'syncing' : 'offline' })
-  void cache().then(state => show(state)).catch(offline)
   wake()
   return () => {
     stopped = true
@@ -127,6 +131,7 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     window.removeEventListener('offline', offline)
     window.removeEventListener('focus', wake)
     tabs?.close()
+    close()
     void db.removeChannel(channel)
   }
 }
