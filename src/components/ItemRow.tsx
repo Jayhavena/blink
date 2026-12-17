@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
-import { Lightbulb, Pin, PinOff, Square, SquareCheck, Trash2 } from 'lucide-react'
+import { Lightbulb, Pencil, Pin, PinOff, Square, SquareCheck, Trash2 } from 'lucide-react'
 import type { Item, SyncActions } from '../sync/types'
 import { linkify } from '../utils/linkify'
 import { formatTime } from '../utils/timeFormat'
@@ -92,6 +92,9 @@ export function ItemRow({ item, now, pending, onToggle, actions, onDeleted, onEr
       </div>
       <div className="-mr-2 ml-1">
         <ActionMenu label="条目操作">
+          <button className="menu-action" onClick={() => setEditing(true)}>
+            <Pencil size={16} />编辑
+          </button>
           <button className="menu-action" onClick={() => actions.togglePinned(item.id).catch(() => onError('置顶状态未保存。'))}>
             <PinIcon size={16} />{item.pinned ? '取消置顶' : '置顶'}
           </button>

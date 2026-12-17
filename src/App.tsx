@@ -12,12 +12,16 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
   const { items, status, actions } = adapter.useItems()
   const [filter, setFilter] = useState<FilterType>('all')
   const [query, setQuery] = useState('')
-  const [notice, setNotice] = useState<Notice | null>(null)
+  const [notices, setNotices] = useState<Notice[]>([])
+  const nextId = useRef(0)
   const list = useRef<HTMLDivElement>(null)
-  const dismiss = useCallback(() => setNotice(current => current === notice ? null : current), [notice])
+  const dismiss = useCallback((id: number) => {
+    setNotices(current => current.filter(notice => notice.id !== id))
+  }, [])
 
-  function showError(message: string) {
-    setNotice({ message })
+  function notify(message: string, ids?: readonly string[]) {
+    const notice = { id: nextId.current++, message, ids }
+    setNotices(current => [...current, notice])
   }
 
   function search(value: string) {
@@ -37,10 +41,10 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
           try {
             downloadItems(items, format)
           } catch {
-            showError('导出失败，请检查浏览器的下载权限。')
+            notify('导出失败，请检查浏览器的下载权限。')
           }
         }}
-        onSignOut={() => adapter.signOut().catch(() => showError('退出失败，请重试。'))}
+        onSignOut={() => adapter.signOut().catch(() => notify('退出失败，请重试。'))}
       />
       <Composer userId={userId} createItem={actions.createItem} onSaved={isTodo => {
         search('')
@@ -48,13 +52,16 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
       }} />
       <div className="relative min-h-0 flex-1">
         <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
-          <ItemSections items={items} filter={filter} query={query} actions={actions} onError={showError}
+          <ItemSections items={items} filter={filter} query={query} actions={actions} onError={notify}
             onDeleted={ids => {
-              if (ids.length) setNotice({ ids, message: ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条` })
+              if (ids.length) notify(ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条`, ids)
             }} />
         </div>
-        {notice && <UndoToast key={notice.ids?.join() ?? notice.message} notice={notice}
-          restore={actions.restoreItems} dismiss={dismiss} />}
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex max-h-full flex-col items-center gap-2 overflow-y-auto">
+          {notices.map(notice => (
+            <UndoToast key={notice.id} notice={notice} restore={actions.restoreItems} dismiss={dismiss} />
+          ))}
+        </div>
       </div>
     </div>
   )
