@@ -1,0 +1,46 @@
+export interface LinkSegment {
+  type: 'text' | 'url'
+  value: string
+}
+
+// CJK punctuation separates prose even without spaces. Keep ASCII query delimiters.
+const candidate = /(?<![\w+./:-])https?:\/\/(?![/?#])(?:(?![,.;!?]https?:\/\/)[^\s<>"`\\。，、！？；：（）【】《》“”‘’])+/gi
+
+function trimEnd(value: string): string {
+  // Keep balanced parentheses in paths such as /wiki/Blink_(software).
+  let extraClosers = 0
+  for (const char of value) {
+    if (char === '(') extraClosers--
+    if (char === ')') extraClosers++
+  }
+
+  let end = value.length
+  while (end > 0) {
+    const char = value[end - 1]
+    if (char === ')' && extraClosers > 0) extraClosers--
+    else if (!".,;:!?…'".includes(char)) break
+    end--
+  }
+  return value.slice(0, end)
+}
+
+export function linkify(text: string): LinkSegment[] {
+  const segments: LinkSegment[] = []
+  let cursor = 0
+  for (const match of text.matchAll(candidate)) {
+    const value = trimEnd(match[0])
+    try {
+      new URL(value)
+    } catch {
+      continue
+    }
+
+    if (cursor < match.index) {
+      segments.push({ type: 'text', value: text.slice(cursor, match.index) })
+    }
+    segments.push({ type: 'url', value })
+    cursor = match.index + value.length
+  }
+  if (cursor < text.length) segments.push({ type: 'text', value: text.slice(cursor) })
+  return segments
+}
