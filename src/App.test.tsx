@@ -15,7 +15,7 @@ function session(auth: AuthState): SyncAdapter {
 
 it('keeps login disabled and explains missing configuration', () => {
   const html = renderToStaticMarkup(<App adapter={null} />)
-  expect(html).toContain('VITE_INSTANT_APP_ID')
+  expect(html).toContain('VITE_SUPABASE_URL 和 VITE_SUPABASE_PUBLISHABLE_KEY')
   expect(html).toMatch(/<button[^>]*disabled/)
   expect(html).toMatch(/<svg[^>]*aria-hidden="true"/)
 })

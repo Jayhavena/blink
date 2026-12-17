@@ -25,9 +25,8 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
   }
 
   function signOut() {
-    // Changing users discards the SDK's local mutation queue, including offline writes.
     if (status !== 'synced' && !window.confirm(
-      '退出会丢失尚未同步的更改。建议联网并等待“已同步”后再退出。仍要退出登录吗？',
+      '更改可能尚未同步。退出后请在本机重新登录同一账号继续同步，期间请勿清除浏览器数据。仍要退出登录吗？',
     )) return
     adapter.signOut().catch(() => notify('退出失败，请重试。'))
   }

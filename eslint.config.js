@@ -12,9 +12,9 @@ const noRawHtml = {
 }
 
 // no-restricted-imports covers static imports and re-exports only.
-const syncOnly = 'Import InstantDB only inside src/sync/.'
+const syncOnly = 'Import database SDKs only inside src/sync/.'
 const loader = ':matches(ImportExpression, CallExpression[callee.name="require"], TSExternalModuleReference, TSImportType)'
-const sdk = String.raw`/^@instantdb\u002freact(\u002f|$)/`
+const sdk = String.raw`/^@(supabase\u002f[^\u002f]+|instantdb\u002freact)(\u002f|$)/`
 const noDynamicSdk = {
   selector: [
     `${loader} > Literal[value=${sdk}]`,
@@ -42,7 +42,7 @@ export default defineConfig(
     ignores: ['src/sync/**'],
     rules: {
       'no-restricted-imports': ['error', {
-        patterns: [{ group: ['@instantdb/react', '@instantdb/react/*'], message: syncOnly }],
+        patterns: [{ group: ['@supabase/*', '@supabase/**', '@instantdb/react', '@instantdb/react/*'], message: syncOnly }],
       }],
       'no-restricted-syntax': ['error', noRawHtml, noDynamicSdk],
     },

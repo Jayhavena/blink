@@ -1,66 +1,91 @@
-import { useMemo, useState } from 'react'
-import { createClient } from './instantClient'
-import { itemActions } from './itemActions'
-import type { AuthState, Item, SyncAdapter, SyncStatus } from './types'
+import { useSyncExternalStore } from 'react'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { connect } from './replica'
+import type { AuthState, SyncAdapter } from './types'
 
-export function createSyncAdapter(appId: string): SyncAdapter {
-  const db = createClient(appId)
-
-  function useAuth(): AuthState {
-    const { user, isLoading, error } = db.useAuth()
-    if (isLoading) return { status: 'loading' }
-    if (error) return { status: 'error', error: new Error('无法读取登录状态') }
-    if (!user || user.isGuest) return { status: 'signedOut' }
-    return { status: 'signedIn', userId: user.id }
+export function createSyncAdapter(db: SupabaseClient, project: string, storageKey: string): SyncAdapter {
+  let auth: AuthState = { status: 'loading' }
+  let view: ReturnType<SyncAdapter['useItems']> | null = null
+  let disconnect: (() => void) | undefined
+  const listeners = new Set<() => void>()
+  function subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+  function notify() {
+    listeners.forEach(listener => listener())
   }
 
-  function useItems() {
-    const auth = useAuth()
-    const ownerId = auth.status === 'signedIn' ? auth.userId : null
-    const connection = db.useConnectionStatus()
-    const [pending, setPending] = useState(0)
-    const { data, error, isLoading } = db.useQuery(
-      ownerId ? { items: { $: { where: { ownerId } } } } : null,
-    )
-
-    // The SDK can briefly return the previous query's cached snapshot on account change.
-    const collection = useMemo(() => {
-      const owned: Item[] = (data?.items ?? [])
-        .filter(row => ownerId && row.ownerId === ownerId)
-        .map(row => ({ ...row, doneAt: row.doneAt ?? null, deletedAt: row.deletedAt ?? null }))
-      return {
-        items: owned.filter(item => item.deletedAt == null),
-        actions: itemActions(db, ownerId, owned, delta => setPending(count => count + delta)),
-      }
-    }, [data, ownerId])
-
-    let status: SyncStatus = 'syncing'
-    // At offline cold start, the SDK may still be opening its first connection.
-    const offline = globalThis.navigator?.onLine === false || connection === 'closed' || connection === 'errored'
-    if (!ownerId || error || offline) {
-      status = 'offline'
-    } else if (connection === 'authenticated' && !isLoading && !pending) {
-      status = 'synced'
+  function session(userId?: string) {
+    if (auth.status === 'signedIn' && auth.userId === userId) return
+    disconnect?.()
+    disconnect = undefined
+    view = null
+    if (!userId) {
+      auth = { status: 'signedOut' }
+      notify()
+      return
     }
-    return { ...collection, status }
+    auth = { status: 'signedIn', userId }
+    disconnect = connect(db, project, userId, next => {
+      view = next
+      notify()
+    })
   }
+
+  // An expired token cannot be refreshed during an offline cold start.
+  // The saved account only selects local data. The server still checks auth.uid().
+  function offlineOwner(): string | undefined {
+    if (navigator.onLine) return
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
+      if (saved?.refresh_token && !saved.user?.is_anonymous) return saved.user?.id
+    } catch { /* Storage may be unavailable in private browsing. */ }
+  }
+  const cached = offlineOwner()
+  if (cached) session(cached)
+  db.auth.onAuthStateChange((event, current) => {
+    if (current && !current.user.is_anonymous) session(current.user.id)
+    else session(event === 'INITIAL_SESSION' ? offlineOwner() : undefined)
+  })
 
   return {
-    useAuth,
-    useItems,
+    useAuth: () => useSyncExternalStore(subscribe, () => auth),
+    useItems: () => useSyncExternalStore(subscribe, () => view)!,
     async sendMagicCode(email) {
-      await db.auth.sendMagicCode({ email: email.trim() })
+      const { error } = await db.auth.signInWithOtp({ email: email.trim() })
+      if (error) throw error
     },
     async verifyMagicCode(email, code) {
       if (!/^\d{6}$/.test(code)) throw new Error('请输入 6 位数字验证码')
-      await db.auth.signInWithMagicCode({ email: email.trim(), code })
+      const { data, error } = await db.auth.verifyOtp({ email: email.trim(), token: code, type: 'email' })
+      if (error || !data.session) throw error ?? new Error('登录失败')
     },
     async signOut() {
-      await db.auth.signOut()
+      const { error } = await db.auth.signOut({ scope: 'local' })
+      if (error) throw error
     },
   }
 }
 
-const appId = import.meta.env.VITE_INSTANT_APP_ID?.trim()
-// Node tests and server rendering must never start a browser session.
-export const syncAdapter = !import.meta.env.SSR && appId ? createSyncAdapter(appId) : null
+export function fromConfig(url?: string, key?: string) {
+  if (!url || !key?.startsWith('sb_publishable_')) return null
+  try {
+    const { origin, protocol, hostname } = new URL(url)
+    if (protocol !== 'https:' && !(protocol === 'http:' && ['localhost', '127.0.0.1'].includes(hostname))) {
+      return null
+    }
+    const storageKey = 'blink:auth:' + origin
+    const db = createClient(origin, key, {
+      auth: { storageKey, detectSessionInUrl: false },
+    })
+    return createSyncAdapter(db, origin, storageKey)
+  } catch {
+    return null
+  }
+}
+
+export const syncAdapter = import.meta.env.SSR ? null : fromConfig(
+  import.meta.env.VITE_SUPABASE_URL?.trim(),
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim(),
+)

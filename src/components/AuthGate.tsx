@@ -107,7 +107,7 @@ function LoginForm({ adapter }: { adapter: Login | null }) {
         </div>
       )}
       <p role="status" className="mt-4 text-center text-sm leading-6 text-neutral-600 empty:mt-0 dark:text-neutral-400">
-        {adapter ? message : '尚未配置 VITE_INSTANT_APP_ID，暂时无法登录。'}
+        {adapter ? message : '尚未配置 VITE_SUPABASE_URL 和 VITE_SUPABASE_PUBLISHABLE_KEY，暂时无法登录。'}
       </p>
     </form>
   )
