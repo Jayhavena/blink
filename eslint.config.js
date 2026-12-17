@@ -23,6 +23,8 @@ const noDynamicSdk = {
   message: syncOnly,
 }
 
+const sources = ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}']
+
 export default defineConfig(
   { ignores: ['dist/**', 'dist-ssr/**', 'coverage/**'] },
   js.configs.recommended,
@@ -31,12 +33,12 @@ export default defineConfig(
     extends: [tseslint.configs.recommended],
   },
   {
-    files: ['**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+    files: sources,
     languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
     rules: { 'no-restricted-syntax': ['error', noRawHtml] },
   },
   {
-    files: ['src/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}'],
+    files: sources,
     ignores: ['src/sync/**'],
     rules: {
       'no-restricted-imports': ['error', {
