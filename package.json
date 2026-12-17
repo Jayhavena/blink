@@ -12,6 +12,7 @@
     "verify": "tsc --noEmit && eslint . && vitest run && vite build"
   },
   "dependencies": {
+    "@instantdb/react": "1.0.67",
     "lucide-react": "1.94.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
