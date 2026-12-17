@@ -24,6 +24,14 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
     setNotices(current => [...current, notice])
   }
 
+  function signOut() {
+    // Changing users discards the SDK's local mutation queue, including offline writes.
+    if (status !== 'synced' && !window.confirm(
+      '退出会丢失尚未同步的更改。建议联网并等待“已同步”后再退出。仍要退出登录吗？',
+    )) return
+    adapter.signOut().catch(() => notify('退出失败，请重试。'))
+  }
+
   function search(value: string) {
     setQuery(value)
     list.current?.scrollTo(0, 0)
@@ -44,7 +52,7 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
             notify('导出失败，请检查浏览器的下载权限。')
           }
         }}
-        onSignOut={() => adapter.signOut().catch(() => notify('退出失败，请重试。'))}
+        onSignOut={signOut}
       />
       <Composer userId={userId} createItem={actions.createItem} onSaved={isTodo => {
         search('')
