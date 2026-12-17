@@ -1,5 +1,5 @@
-import { Fragment, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight, KeyRound, LoaderCircle, Mail } from 'lucide-react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { ArrowRight, KeyRound, LoaderCircle, Mail, Zap } from 'lucide-react'
 import type { SyncAdapter } from '../sync/types'
 
 type Login = Pick<SyncAdapter, 'sendMagicCode' | 'verifyMagicCode'>
@@ -113,25 +113,45 @@ function LoginForm({ adapter }: { adapter: Login | null }) {
   )
 }
 
-function Session({ adapter, children }: { adapter: SyncAdapter; children: ReactNode }) {
+function LoginFrame({ children }: { children: ReactNode }) {
+  return (
+    <div className="mx-auto my-auto w-full max-w-[400px] px-6 py-8">
+      <h1 className="flex items-center justify-center gap-3 text-3xl font-semibold tracking-tight">
+        <span className="grid size-10 place-items-center rounded-xl bg-[#111] text-white dark:bg-[#ededed] dark:text-[#111]">
+          <Zap aria-hidden="true" fill="currentColor" size={23} />
+        </span>
+        Blink
+      </h1>
+      {children}
+    </div>
+  )
+}
+
+interface GateProps {
+  adapter: SyncAdapter | null
+  children: (adapter: SyncAdapter, userId: string) => ReactNode
+}
+
+function Session({ adapter, children }: GateProps & { adapter: SyncAdapter }) {
   const auth = adapter.useAuth()
-  switch (auth.status) {
-    case 'loading':
-      return <p className="mt-6 text-center" role="status">正在读取登录状态…</p>
-    case 'error':
-      return (
+  if (auth.status === 'signedIn') return children(adapter, auth.userId)
+
+  return (
+    <LoginFrame>
+      {auth.status === 'loading' && <p className="mt-6 text-center" role="status">正在读取登录状态…</p>}
+      {auth.status === 'error' && (
         <div className="mt-6 text-center">
           <p role="alert">无法读取登录状态，请检查浏览器存储和网络。</p>
           <button className="mt-2 min-h-11 underline" onClick={() => window.location.reload()}>重试</button>
         </div>
-      )
-    case 'signedOut':
-      return <LoginForm adapter={adapter} />
-    case 'signedIn':
-      return <Fragment key={auth.userId}>{children}</Fragment>
-  }
+      )}
+      {auth.status === 'signedOut' && <LoginForm adapter={adapter} />}
+    </LoginFrame>
+  )
 }
 
-export function AuthGate({ adapter, children }: { adapter: SyncAdapter | null; children: ReactNode }) {
-  return adapter ? <Session adapter={adapter}>{children}</Session> : <LoginForm adapter={null} />
+export function AuthGate({ adapter, children }: GateProps) {
+  return adapter
+    ? <Session adapter={adapter}>{children}</Session>
+    : <LoginFrame><LoginForm adapter={null} /></LoginFrame>
 }

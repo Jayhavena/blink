@@ -1,52 +1,71 @@
-import { useState } from 'react'
-import { LogOut, Zap } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
 import { AuthGate } from './components/AuthGate'
+import { Composer } from './components/Composer'
+import { ItemSections } from './components/ItemSections'
+import { TopBar } from './components/TopBar'
+import { UndoToast, type Notice } from './components/UndoToast'
 import { syncAdapter } from './sync/syncAdapter'
-import type { SyncAdapter } from './sync/types'
+import type { FilterType, SyncAdapter } from './sync/types'
+import { downloadItems } from './utils/exportData'
 
-function Workspace({ adapter }: { adapter: SyncAdapter }) {
-  const { items, status } = adapter.useItems()
-  const [leaving, setLeaving] = useState(false)
-  const [failed, setFailed] = useState(false)
-  const label = { synced: '已同步', syncing: '同步中', offline: '同步不可用' }[status]
+function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }) {
+  const { items, status, actions } = adapter.useItems()
+  const [filter, setFilter] = useState<FilterType>('all')
+  const [query, setQuery] = useState('')
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const dismiss = useCallback(() => setNotice(current => current === notice ? null : current), [notice])
 
-  async function signOut() {
-    setLeaving(true)
-    setFailed(false)
-    try {
-      await adapter.signOut()
-    } catch {
-      setFailed(true)
-      setLeaving(false)
-    }
+  function showError(message: string) {
+    setNotice({ message })
+  }
+
+  function search(value: string) {
+    setQuery(value)
+    list.current?.scrollTo(0, 0)
+  }
+
+  function select(value: FilterType) {
+    setFilter(value)
+    list.current?.scrollTo(0, 0)
   }
 
   return (
-    <section className="mt-6 text-center">
-      <p role="status">{label} · {items.length} 条记录</p>
-      <button className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-xl border border-neutral-300 px-5 text-sm dark:border-neutral-700" disabled={leaving} onClick={signOut}>
-        <LogOut size={16} aria-hidden="true" />
-        {leaving ? '正在退出…' : '退出登录'}
-      </button>
-      {failed && <p className="mt-3 text-sm" role="alert">退出失败，请重试。</p>}
-    </section>
+    <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-6">
+      <TopBar filter={filter} onFilter={select} query={query} onSearch={search} status={status}
+        onExport={format => {
+          try {
+            downloadItems(items, format)
+          } catch {
+            showError('导出失败，请检查浏览器的下载权限。')
+          }
+        }}
+        onSignOut={() => adapter.signOut().catch(() => showError('退出失败，请重试。'))}
+      />
+      <Composer userId={userId} createItem={actions.createItem} onSaved={isTodo => {
+        search('')
+        if (filter !== 'all') select(isTodo ? 'todo' : 'note')
+      }} />
+      <div className="relative min-h-0 flex-1">
+        <div ref={list} className="h-full overflow-y-auto overscroll-contain">
+          <ItemSections items={items} filter={filter} query={query} actions={actions} onError={showError}
+            onDeleted={ids => {
+              if (ids.length) setNotice({ ids, message: ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条` })
+            }} />
+        </div>
+        {notice && <UndoToast key={notice.ids?.join() ?? notice.message} notice={notice}
+          restore={actions.restoreItems} dismiss={dismiss} />}
+      </div>
+    </div>
   )
 }
 
 export default function App({ adapter = syncAdapter }: { adapter?: SyncAdapter | null }) {
   return (
-    <main className="mx-auto flex h-[100dvh] max-w-[680px] flex-col overflow-y-auto px-6 pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto my-auto w-full max-w-[352px] py-8">
-        <h1 className="flex items-center justify-center gap-3 text-3xl font-semibold tracking-tight">
-          <span className="grid size-10 place-items-center rounded-xl bg-[#111] text-white dark:bg-[#ededed] dark:text-[#111]">
-            <Zap aria-hidden="true" fill="currentColor" size={23} />
-          </span>
-          Blink
-        </h1>
-        <AuthGate adapter={adapter}>
-          {adapter && <Workspace adapter={adapter} />}
-        </AuthGate>
-      </div>
+    <main className="mx-auto flex h-[100dvh] max-w-[680px] flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <AuthGate adapter={adapter}>
+        {(session, userId) => <Workspace key={userId} adapter={session} userId={userId} />}
+      </AuthGate>
     </main>
   )
 }

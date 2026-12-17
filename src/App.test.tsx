@@ -39,7 +39,7 @@ it('never mounts private content or reveals raw authentication errors during rec
   expect(failed.useItems).not.toHaveBeenCalled()
 })
 
-it('shows sync status and logout only after authentication', () => {
+it('shows sync status and capture controls only after authentication', () => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
     items: [], status: 'offline',
@@ -50,6 +50,7 @@ it('shows sync status and logout only after authentication', () => {
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
   expect(html).toContain('同步不可用')
-  expect(html).toContain('退出登录')
+  expect(html).toContain('快速记录')
+  expect(html).toContain('更多操作')
   expect(html).not.toContain('发送验证码')
 })
