@@ -47,7 +47,7 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
         if (filter !== 'all') select(isTodo ? 'todo' : 'note')
       }} />
       <div className="relative min-h-0 flex-1">
-        <div ref={list} className="h-full overflow-y-auto overscroll-contain">
+        <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
           <ItemSections items={items} filter={filter} query={query} actions={actions} onError={showError}
             onDeleted={ids => {
               if (ids.length) setNotice({ ids, message: ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条` })

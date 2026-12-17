@@ -18,7 +18,7 @@ export function ActionMenu({ label, children }: { label: string; children: React
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         setPosition(null)
-        trigger.current?.focus()
+        trigger.current?.focus({ preventScroll: true })
       }
     }
     document.addEventListener('pointerdown', close)
@@ -54,7 +54,7 @@ export function ActionMenu({ label, children }: { label: string; children: React
           className="fixed z-20 max-h-[42dvh] w-44 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
           onClick={() => {
             setPosition(null)
-            trigger.current?.focus()
+            trigger.current?.focus({ preventScroll: true })
           }}>
           {children}
         </div>
