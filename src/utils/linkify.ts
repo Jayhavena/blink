@@ -4,20 +4,24 @@ export interface LinkSegment {
 }
 
 // CJK punctuation separates prose even without spaces. Keep ASCII query delimiters.
-const candidate = /(?<![\w+./:-])https?:\/\/(?![/?#])(?:(?![,.;!?]https?:\/\/)[^\s<>"`\\。，、！？；：（）【】《》“”‘’])+/gi
+const candidate = /(?<![\w+/-])https?:\/\/(?![/?#])(?:(?![,.;!?]https?:\/\/)[^\s<>"`\\。，、！？；：（）【】《》“”‘’])+/gi
 
 function trimEnd(value: string): string {
-  // Keep balanced parentheses in paths such as /wiki/Blink_(software).
-  let extraClosers = 0
+  // Keep pairs in paths and IPv6 hosts, but strip surrounding prose delimiters.
+  let parens = 0
+  let brackets = 0
   for (const char of value) {
-    if (char === '(') extraClosers--
-    if (char === ')') extraClosers++
+    if (char === '(') parens++
+    if (char === ')') parens--
+    if (char === '[') brackets++
+    if (char === ']') brackets--
   }
 
   let end = value.length
   while (end > 0) {
     const char = value[end - 1]
-    if (char === ')' && extraClosers > 0) extraClosers--
+    if (char === ')' && parens < 0) parens++
+    else if (char === ']' && brackets < 0) brackets++
     else if (!".,;:!?…'".includes(char)) break
     end--
   }

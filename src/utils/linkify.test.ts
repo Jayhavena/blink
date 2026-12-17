@@ -22,6 +22,13 @@ describe('linkify', () => {
     expect(segments.map(s => s.value).join('')).toBe(text)
   })
 
+  it('accepts an ASCII label and strips only unmatched closing brackets', () => {
+    const text = '链接:https://a.test,http://b.test。另见 [http://[::1]].'
+    expect(linkify(text).filter(s => s.type === 'url').map(s => s.value)).toEqual([
+      'https://a.test', 'http://b.test', 'http://[::1]',
+    ])
+  })
+
   it('keeps unsupported schemes, embedded protocols and invalid hosts as plain text', () => {
     const text = 'javascript:alert(1) data:text/html,<b> ftp://a.test xhttps://a.test https:///x http://a:bad'
     expect(linkify(text)).toEqual([{ type: 'text', value: text }])
