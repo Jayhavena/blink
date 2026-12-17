@@ -11,3 +11,13 @@
     @apply bg-white text-[#111111] dark:bg-[#0a0a0a] dark:text-[#ededed];
   }
 }
+
+@layer components {
+  .icon-button {
+    @apply grid size-11 shrink-0 place-items-center rounded-xl text-neutral-600 hover:bg-neutral-100 disabled:opacity-50 dark:text-neutral-400 dark:hover:bg-neutral-800;
+  }
+
+  .menu-action {
+    @apply flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm hover:bg-neutral-100 focus-visible:bg-neutral-100 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800;
+  }
+}
