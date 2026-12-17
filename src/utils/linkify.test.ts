@@ -29,6 +29,15 @@ describe('linkify', () => {
     ])
   })
 
+  it('recognizes a leading URL and a URL after Chinese text, skipping embedded schemes', () => {
+    const text = 'https://a.test xhttps://b.test /http://c.test 见https://d.test'
+    expect(linkify(text)).toEqual([
+      { type: 'url', value: 'https://a.test' },
+      { type: 'text', value: ' xhttps://b.test /http://c.test 见' },
+      { type: 'url', value: 'https://d.test' },
+    ])
+  })
+
   it('keeps unsupported schemes, embedded protocols and invalid hosts as plain text', () => {
     const text = 'javascript:alert(1) data:text/html,<b> ftp://a.test xhttps://a.test https:///x http://a:bad'
     expect(linkify(text)).toEqual([{ type: 'text', value: text }])

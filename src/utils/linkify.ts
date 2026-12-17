@@ -4,7 +4,7 @@ export interface LinkSegment {
 }
 
 // CJK punctuation separates prose even without spaces. Keep ASCII query delimiters.
-const candidate = /(?<![\w+/-])https?:\/\/(?![/?#])(?:(?![,.;!?]https?:\/\/)[^\s<>"`\\。，、！？；：（）【】《》“”‘’])+/gi
+const candidate = /https?:\/\/(?![/?#])(?:(?![,.;!?]https?:\/\/)[^\s<>"`\\。，、！？；：（）【】《》“”‘’])+/gi
 
 function trimEnd(value: string): string {
   // Keep pairs in paths and IPv6 hosts, but strip surrounding prose delimiters.
@@ -32,6 +32,8 @@ export function linkify(text: string): LinkSegment[] {
   const segments: LinkSegment[] = []
   let cursor = 0
   for (const match of text.matchAll(candidate)) {
+    // Safari before 16.4 cannot parse a regular expression with lookbehind.
+    if (match.index > 0 && /[\w+/-]/.test(text[match.index - 1])) continue
     const value = trimEnd(match[0])
     try {
       new URL(value)
