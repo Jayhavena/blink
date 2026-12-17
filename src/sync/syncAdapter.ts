@@ -60,4 +60,5 @@ export function createSyncAdapter(appId: string): SyncAdapter {
 }
 
 const appId = import.meta.env.VITE_INSTANT_APP_ID?.trim()
-export const syncAdapter = appId ? createSyncAdapter(appId) : null
+// Node tests and server rendering must never start a browser session.
+export const syncAdapter = !import.meta.env.SSR && appId ? createSyncAdapter(appId) : null
