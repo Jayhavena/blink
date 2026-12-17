@@ -70,6 +70,18 @@ it('scopes queries, hides stale and deleted rows and rejects callbacks after swi
   expect(client.transact).not.toHaveBeenCalled()
 })
 
+it('reports an offline cold start even before the SDK registers a disconnect', () => {
+  vi.stubGlobal('navigator', { onLine: false })
+  try {
+    client.useConnectionStatus.mockReturnValue('connecting')
+    expect(snapshot()).toMatchObject({ items: [note, todo, done], status: 'offline' })
+    client.useConnectionStatus.mockReturnValue('authenticated')
+    expect(snapshot().status).toBe('offline')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
 it('uses the local cache offline and normalizes missing timestamps', () => {
   client.useConnectionStatus.mockReturnValue('closed')
   client.useQuery.mockReturnValue({ data: { items: [{ ...note, doneAt: undefined, deletedAt: undefined }] } })

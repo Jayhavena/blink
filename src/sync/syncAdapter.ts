@@ -35,7 +35,9 @@ export function createSyncAdapter(appId: string): SyncAdapter {
     }, [data, ownerId])
 
     let status: SyncStatus = 'syncing'
-    if (!ownerId || error || connection === 'closed' || connection === 'errored') {
+    // At offline cold start, the SDK may still be opening its first connection.
+    const offline = globalThis.navigator?.onLine === false || connection === 'closed' || connection === 'errored'
+    if (!ownerId || error || offline) {
       status = 'offline'
     } else if (connection === 'authenticated' && !isLoading && !pending) {
       status = 'synced'
