@@ -1,0 +1,11 @@
+# Enforce LF line endings across Windows, WSL, macOS, and Linux CI/AI containers
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary
