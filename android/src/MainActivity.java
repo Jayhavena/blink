@@ -1,0 +1,154 @@
+package io.github.jayhavena.blink;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.WindowInsets;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+
+public final class MainActivity extends Activity {
+    private static final String HOME = "https://cheerful-halva-5a1150.netlify.app/";
+    private static final int SAVE = 1;
+    private WebView browser;
+    private String pendingExport;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout frame = new FrameLayout(this);
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Android 15 draws under the system bars and the keyboard by default.
+            frame.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        browser = new WebView(this);
+        browser.setBackgroundColor(getColor(R.color.canvas));
+        WebSettings settings = browser.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        browser.setWebViewClient(new BlinkClient());
+        browser.setDownloadListener((url, agent, disposition, mime, size) -> saveBlob(url, mime));
+        frame.addView(browser);
+        setContentView(frame);
+        browser.loadUrl(HOME);
+    }
+
+    private final class BlinkClient extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (HOME.equals(uri.toString())) return false;
+            if (request.isForMainFrame() && request.hasGesture()
+                    && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (ActivityNotFoundException e) {
+                    notice("没有可用的浏览器");
+                }
+            }
+            return true;
+        }
+
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            // Workbox serves deployed revisions once installed. Before it controls the
+            // page, serve bundled files under the same HTTPS origin, even offline.
+            String url = request.getUrl().toString();
+            if (!url.startsWith(HOME) || !"GET".equals(request.getMethod())) return null;
+            String path = url.substring(HOME.length());
+            if (path.isEmpty()) path = "index.html";
+            String type;
+            if (path.equals("index.html")) type = "text/html";
+            else if (path.equals("registerSW.js") || path.matches("assets/[a-zA-Z0-9_-]+[.]js"))
+                type = "application/javascript";
+            else if (path.matches("assets/[a-zA-Z0-9_-]+[.]css")) type = "text/css";
+            else return null; // In particular, fetch sw.js from the actual deployment.
+            try {
+                return new WebResourceResponse(type, "UTF-8", getAssets().open(path));
+            } catch (IOException missing) {
+                return null;
+            }
+        }
+    }
+
+    // WebView cannot pass a blob URL to Android's download manager. Read only
+    // Blink's own text exports and let the user choose the destination.
+    private void saveBlob(String url, String mime) {
+        if (!HOME.equals(browser.getUrl()) || !url.startsWith("blob:" + HOME)) return;
+        boolean json = mime != null && mime.startsWith("application/json");
+        if (!json && (mime == null || !mime.startsWith("text/markdown"))) return;
+        String script = "(()=>{const r=new XMLHttpRequest();r.open('GET',"
+            + JSONObject.quote(url) + ",false);r.send();return r.responseText})()";
+        browser.evaluateJavascript(script, value -> {
+            try {
+                Object text = new JSONTokener(value).nextValue();
+                if (!(text instanceof String) || ((String) text).isEmpty()) {
+                    notice("导出失败，请重试");
+                    return;
+                }
+                pendingExport = (String) text;
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(json ? "application/json" : "text/markdown")
+                    .putExtra(Intent.EXTRA_TITLE, json ? "Blink.json" : "Blink.md"), SAVE);
+            } catch (JSONException | ActivityNotFoundException e) {
+                pendingExport = null;
+                notice("导出失败，请重试");
+            }
+        });
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != SAVE) return;
+        String text = pendingExport;
+        pendingExport = null;
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (text == null || !"content".equals(data.getData().getScheme())) {
+            notice("请重新导出");
+            return;
+        }
+        new Thread(() -> {
+            try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                if (out == null) throw new IOException();
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+            } catch (IOException | SecurityException e) {
+                runOnUiThread(() -> notice("保存失败，请重试"));
+                return;
+            }
+            runOnUiThread(() -> notice("已保存"));
+        }).start();
+    }
+
+    private void notice(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override protected void onDestroy() {
+        ((FrameLayout) browser.getParent()).removeView(browser);
+        browser.destroy();
+        super.onDestroy();
+    }
+}
