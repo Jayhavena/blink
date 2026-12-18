@@ -1,6 +1,7 @@
 package io.github.jayhavena.blink;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Insets;
@@ -8,6 +9,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowInsets;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -32,6 +34,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (WebView.getCurrentWebViewPackage() == null) {
+            showRecovery();
+            return;
+        }
         FrameLayout frame = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= 35) {
             // Android 15 draws under the system bars and the keyboard by default.
@@ -58,16 +64,19 @@ public final class MainActivity extends Activity {
     }
 
     private final class BlinkClient extends WebViewClient {
+        @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            // A terminated WebView cannot be reused, even after a reload.
+            releaseBrowser();
+            if (!isFinishing() && !isDestroyed()) showRecovery();
+            return true;
+        }
+
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (HOME.equals(uri.toString())) return false;
             if (request.isForMainFrame() && request.hasGesture()
                     && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
-                } catch (ActivityNotFoundException e) {
-                    notice("没有可用的浏览器");
-                }
+                openLink(uri);
             }
             return true;
         }
@@ -91,6 +100,27 @@ public final class MainActivity extends Activity {
                 return null;
             }
         }
+    }
+
+    private void openLink(Uri uri) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            notice("没有可用的浏览器");
+        }
+    }
+
+    private void showRecovery() {
+        new AlertDialog.Builder(this)
+            .setTitle("Blink 暂时无法显示")
+            .setMessage("请重试，或更新 Android 系统 WebView 后重新打开。也可以在浏览器里使用 Blink。")
+            .setPositiveButton("重试", (dialog, which) -> recreate())
+            .setNegativeButton("在浏览器打开", (dialog, which) -> {
+                openLink(Uri.parse(HOME));
+                finish();
+            })
+            .setOnCancelListener(dialog -> finish())
+            .show();
     }
 
     // WebView cannot pass a blob URL to Android's download manager. Read only
@@ -146,9 +176,15 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show();
     }
 
-    @Override protected void onDestroy() {
+    private void releaseBrowser() {
+        if (browser == null) return;
         ((FrameLayout) browser.getParent()).removeView(browser);
         browser.destroy();
+        browser = null;
+    }
+
+    @Override protected void onDestroy() {
+        releaseBrowser();
         super.onDestroy();
     }
 }
