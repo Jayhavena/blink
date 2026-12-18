@@ -1,0 +1,90 @@
+import { useCallback, useRef, useState } from 'react'
+import { AuthGate } from './components/AuthGate'
+import { Composer } from './components/Composer'
+import { ItemSections } from './components/ItemSections'
+import { TopBar } from './components/TopBar'
+import { UndoToast, type Notice } from './components/UndoToast'
+import { syncAdapter } from './sync/syncAdapter'
+import type { FilterType, SyncAdapter } from './sync/types'
+import { downloadItems } from './utils/exportData'
+
+function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }) {
+  const { items, status, actions } = adapter.useItems()
+  const [filter, setFilter] = useState<FilterType>('all')
+  const [asTodo, setAsTodo] = useState(false)
+  const [query, setQuery] = useState('')
+  const [notices, setNotices] = useState<Notice[]>([])
+  const nextId = useRef(0)
+  const list = useRef<HTMLDivElement>(null)
+  const dismiss = useCallback((id: number) => {
+    setNotices(current => current.filter(notice => notice.id !== id))
+  }, [])
+
+  function notify(message: string, ids?: readonly string[], duration?: number) {
+    const notice = { id: nextId.current++, message, ids, duration }
+    setNotices(current => [...current, notice])
+  }
+
+  function signOut() {
+    if (status !== 'synced' && !window.confirm(
+      '更改可能尚未同步。退出后请在本机重新登录同一账号继续同步，期间请勿清除浏览器数据。仍要退出登录吗？',
+    )) return
+    adapter.signOut().catch(() => notify('退出失败，请重试。'))
+  }
+
+  function search(value: string) {
+    setQuery(value)
+    list.current?.scrollTo(0, 0)
+  }
+
+  function select(value: FilterType) {
+    setFilter(value)
+    setAsTodo(value === 'todo')
+    list.current?.scrollTo(0, 0)
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-6">
+      <TopBar filter={filter} onFilter={select} query={query} onSearch={search} status={status}
+        onExport={format => {
+          try {
+            downloadItems(items, format)
+          } catch {
+            notify('导出失败，请检查浏览器的下载权限。')
+          }
+        }}
+        onSignOut={signOut}
+      />
+      <Composer userId={userId} createItem={actions.createItem} asTodo={asTodo}
+        onToggle={() => setAsTodo(value => !value)}
+        onSaved={() => {
+          search('')
+          select(filter === 'all' ? 'all' : asTodo ? 'todo' : 'note')
+        }} />
+      <div className="relative min-h-0 flex-1">
+        <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
+          <ItemSections items={items} filter={filter} query={query} actions={actions}
+            onNotify={(message, duration) => notify(message, undefined, duration)}
+            onDeleted={ids => {
+              if (ids.length) notify(ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条`, ids)
+            }} />
+        </div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex max-h-full flex-col items-center gap-2 overflow-y-auto">
+          {notices.map(notice => (
+            <UndoToast key={notice.id} notice={notice} restore={actions.restoreItems} dismiss={dismiss} />
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export default function App({ adapter = syncAdapter }: { adapter?: SyncAdapter | null }) {
+  return (
+    <main className="mx-auto flex h-[100dvh] max-w-[680px] flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+      <AuthGate adapter={adapter}>
+        {(session, userId) => <Workspace key={userId} adapter={session} userId={userId} />}
+      </AuthGate>
+    </main>
+  )
+}

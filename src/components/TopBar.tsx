@@ -1,0 +1,144 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Ellipsis, FileJson, FileText, LogOut, Search, X, Zap } from 'lucide-react'
+import type { FilterType, SyncStatus } from '../sync/types'
+
+export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState<{ right: number; top?: number; bottom?: number } | null>(null)
+
+  useEffect(() => {
+    if (!position) return
+    panel.current?.querySelector('button')?.focus({ preventScroll: true })
+    function close(event: Event) {
+      const target = event.target
+      if (target instanceof Node && (panel.current?.contains(target) || trigger.current?.contains(target))) return
+      setPosition(null)
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setPosition(null)
+        trigger.current?.focus({ preventScroll: true })
+      }
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('focusin', close)
+    document.addEventListener('keydown', escape)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('focusin', close)
+      document.removeEventListener('keydown', escape)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [position])
+
+  return (
+    <>
+      <button ref={trigger} aria-label={label} aria-expanded={Boolean(position)} className="icon-button"
+        onClick={event => {
+          if (position) return setPosition(null)
+          const { right, top, bottom } = event.currentTarget.getBoundingClientRect()
+          const above = top > window.innerHeight - bottom
+          setPosition({
+            right: window.innerWidth - right,
+            ...(above ? { bottom: window.innerHeight - top } : { top: bottom }),
+          })
+        }}>
+        <Ellipsis size={20} />
+      </button>
+      {position && (
+        <div ref={panel} style={position} role="group" aria-label={label}
+          className="fixed z-20 max-h-[42dvh] w-44 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+          onClick={() => {
+            setPosition(null)
+            trigger.current?.focus({ preventScroll: true })
+          }}>
+          {children}
+        </div>
+      )}
+    </>
+  )
+}
+
+const tabs = { all: '全部', todo: '待办', note: '灵感' } as const
+const statuses = { synced: '已同步', syncing: '同步中', offline: '同步不可用' }
+
+interface Props {
+  filter: FilterType
+  onFilter: (filter: FilterType) => void
+  query: string
+  onSearch: (query: string) => void
+  status: SyncStatus
+  onExport: (format: 'markdown' | 'json') => void
+  onSignOut: () => void
+}
+
+export function TopBar({ filter, onFilter, query, onSearch, status, onExport, onSignOut }: Props) {
+  const search = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.isComposing || event.keyCode === 229 || event.altKey || event.defaultPrevented) return
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'))) return
+      const mod = event.ctrlKey || event.metaKey
+      if ((event.key === '/' && !mod) || (mod && event.key.toLowerCase() === 'k')) {
+        event.preventDefault()
+        search.current?.focus()
+        search.current?.select()
+      }
+    }
+    document.addEventListener('keydown', focusSearch)
+    return () => document.removeEventListener('keydown', focusSearch)
+  }, [])
+
+  return (
+    <header className="shrink-0 pb-3 pt-2 sm:pb-4 sm:pt-7">
+      <div className="flex items-center justify-between">
+        <h1 className="flex items-center gap-2 text-[22px] font-semibold tracking-tight">
+          <span className="grid size-8 place-items-center rounded-[10px] bg-[#111] text-white dark:bg-[#ededed] dark:text-[#111]">
+            <Zap size={19} fill="currentColor" aria-hidden="true" />
+          </span>
+          Blink
+        </h1>
+        <div className="-mr-2 flex items-center gap-2">
+          <span role="status" title={statuses[status]} className="flex items-center gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+            <span className={`size-1.5 rounded-full ${status === 'synced' ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-neutral-400'} ${status === 'syncing' ? 'motion-safe:animate-pulse' : ''}`} />
+            {statuses[status]}
+          </span>
+          <ActionMenu label="更多操作">
+            <button className="menu-action" onClick={() => onExport('markdown')}><FileText size={17} />导出 Markdown</button>
+            <button className="menu-action" onClick={() => onExport('json')}><FileJson size={17} />导出 JSON</button>
+            <button className="menu-action" onClick={onSignOut}><LogOut size={17} />退出登录</button>
+          </ActionMenu>
+        </div>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-3 sm:mt-5">
+        <div role="group" aria-label="筛选" className="flex shrink-0 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
+          {(Object.keys(tabs) as FilterType[]).map(key => (
+            <button key={key} aria-pressed={filter === key} onClick={() => onFilter(key)}
+              className="h-9 rounded-lg px-2.5 text-sm text-neutral-600 aria-pressed:bg-white aria-pressed:font-medium aria-pressed:text-black aria-pressed:shadow-sm sm:px-4 dark:text-neutral-400 dark:aria-pressed:bg-neutral-700 dark:aria-pressed:text-white">
+              {tabs[key]}
+            </button>
+          ))}
+        </div>
+        <div className="flex h-10 min-w-0 max-w-[220px] flex-1 items-center gap-2 rounded-xl border border-neutral-200 pl-3 text-neutral-500 focus-within:border-neutral-500 dark:border-neutral-800 dark:focus-within:border-neutral-500">
+          <Search className="shrink-0" size={16} aria-hidden="true" />
+          <input ref={search} aria-label="搜索" placeholder="搜索" value={query}
+            className="min-w-0 flex-1 bg-transparent text-[#111] outline-none placeholder:text-neutral-500 sm:text-sm dark:text-[#ededed]"
+            onChange={event => onSearch(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) onSearch('')
+            }} />
+          {query ? (
+            <button className="grid size-10 shrink-0 place-items-center" aria-label="清除搜索" onClick={() => {
+              onSearch('')
+              search.current?.focus()
+            }}><X size={16} /></button>
+          ) : <kbd className="mr-2 hidden rounded border border-neutral-200 px-1.5 text-xs sm:block dark:border-neutral-700">/</kbd>}
+        </div>
+      </div>
+    </header>
+  )
+}

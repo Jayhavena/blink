@@ -1,0 +1,56 @@
+import { renderToStaticMarkup } from 'react-dom/server'
+import { expect, it, vi } from 'vitest'
+import App from './App'
+import type { AuthState, SyncAdapter } from './sync/types'
+
+function session(auth: AuthState): SyncAdapter {
+  return {
+    useAuth: () => auth,
+    useItems: vi.fn(() => { throw new Error('Unexpected private query') }),
+    sendMagicCode: vi.fn(),
+    verifyMagicCode: vi.fn(),
+    signOut: vi.fn(),
+  }
+}
+
+it('keeps login disabled and explains missing configuration', () => {
+  const html = renderToStaticMarkup(<App adapter={null} />)
+  expect(html).toContain('VITE_SUPABASE_URL 和 VITE_SUPABASE_PUBLISHABLE_KEY')
+  expect(html).toMatch(/<button[^>]*disabled/)
+  expect(html).toMatch(/<svg[^>]*aria-hidden="true"/)
+})
+
+it('shows only email login before authentication', () => {
+  const adapter = session({ status: 'signedOut' })
+  const html = renderToStaticMarkup(<App adapter={adapter} />)
+  expect(html).toMatch(/<input[^>]*type="email"/)
+  expect(html).toContain('发送验证码')
+  expect(html).not.toContain('退出登录')
+  expect(adapter.useItems).not.toHaveBeenCalled()
+})
+
+it('never mounts private content or reveals raw authentication errors during recovery', () => {
+  const loading = renderToStaticMarkup(<App adapter={session({ status: 'loading' })} />)
+  expect(loading).toContain('正在读取登录状态')
+  const failed = session({ status: 'error', error: new Error('internal detail') })
+  const html = renderToStaticMarkup(<App adapter={failed} />)
+  expect(html).toContain('重试')
+  expect(html).not.toContain('internal detail')
+  expect(failed.useItems).not.toHaveBeenCalled()
+})
+
+it('shows sync status and capture controls only after authentication', () => {
+  const adapter = session({ status: 'signedIn', userId: 'a' })
+  adapter.useItems = () => ({
+    items: [], status: 'offline',
+    actions: {
+      createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
+      togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
+    },
+  })
+  const html = renderToStaticMarkup(<App adapter={adapter} />)
+  expect(html).toContain('同步不可用')
+  expect(html).toContain('快速记录')
+  expect(html).toContain('更多操作')
+  expect(html).not.toContain('发送验证码')
+})
