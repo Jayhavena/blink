@@ -11,6 +11,7 @@ import { downloadItems } from './utils/exportData'
 function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }) {
   const { items, status, actions } = adapter.useItems()
   const [filter, setFilter] = useState<FilterType>('all')
+  const [asTodo, setAsTodo] = useState(false)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<Notice[]>([])
   const nextId = useRef(0)
@@ -38,6 +39,7 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
 
   function select(value: FilterType) {
     setFilter(value)
+    setAsTodo(value === 'todo')
     list.current?.scrollTo(0, 0)
   }
 
@@ -53,10 +55,12 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
         }}
         onSignOut={signOut}
       />
-      <Composer userId={userId} createItem={actions.createItem} onSaved={isTodo => {
-        search('')
-        if (filter !== 'all') select(isTodo ? 'todo' : 'note')
-      }} />
+      <Composer userId={userId} createItem={actions.createItem} asTodo={asTodo}
+        onToggle={() => setAsTodo(value => !value)}
+        onSaved={() => {
+          search('')
+          select(filter === 'all' ? 'all' : asTodo ? 'todo' : 'note')
+        }} />
       <div className="relative min-h-0 flex-1">
         <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
           <ItemSections items={items} filter={filter} query={query} actions={actions} onError={notify}

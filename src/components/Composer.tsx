@@ -27,26 +27,30 @@ export function useGrowingTextarea(value: string) {
 interface Props {
   userId: string
   createItem: SyncActions['createItem']
-  onSaved: (isTodo: boolean) => void
+  asTodo: boolean
+  onToggle: () => void
+  onSaved: () => void
 }
 
-export function Composer({ userId, createItem, onSaved }: Props) {
+export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Props) {
   const [draft, setDraft] = useState(() => readDraft(userId))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const field = useGrowingTextarea(draft)
   const disabled = saving || !draft.trim()
 
-  async function submit(isTodo: boolean) {
+  const sendLabel = asTodo ? '发送为待办' : '发送为灵感'
+
+  async function submit() {
     if (disabled) return
     setSaving(true)
     setError('')
     try {
-      await createItem(draft.trim(), isTodo)
+      await createItem(draft.trim(), asTodo)
       // A later edit (including one in another tab) must survive a slow write.
       if (readDraft(userId) === draft && !clearDraft(userId)) setError('已保存，但无法清除本机草稿。')
       setDraft(current => current === draft ? '' : current)
-      onSaved(isTodo)
+      onSaved()
     } catch {
       setError('保存失败，请重试。')
     } finally {
@@ -62,7 +66,7 @@ export function Composer({ userId, createItem, onSaved }: Props) {
           rows={1}
           value={draft}
           aria-label="快速记录"
-          placeholder="记下灵感或待办…"
+          placeholder={asTodo ? '记下待办…' : '记下灵感…'}
           className="max-h-[30dvh] min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 leading-6 outline-none placeholder:text-neutral-500"
           onChange={event => {
             const value = event.target.value
@@ -70,18 +74,21 @@ export function Composer({ userId, createItem, onSaved }: Props) {
             setError(writeDraft(userId, value) ? '' : '无法保存本机草稿，请勿关闭页面。')
           }}
           onKeyDown={event => {
-            if (event.key !== 'Enter' || composing(event) || event.shiftKey) return
+            if (event.key !== 'Enter' || composing(event) || event.shiftKey || event.altKey) return
+            if (!event.ctrlKey && !event.metaKey) return
             event.preventDefault()
-            if (!event.repeat) void submit(event.ctrlKey || event.metaKey)
+            if (!event.repeat) void submit()
           }}
         />
-        <button type="button" aria-label="保存为待办" title="保存为待办 (Ctrl / ⌘ + Enter)"
-          className="icon-button" disabled={disabled} onClick={() => submit(true)}>
+        <button type="button" aria-label="存为待办" aria-pressed={asTodo}
+          title={asTodo ? '切换为灵感' : '切换为待办'} disabled={saving}
+          className="icon-button aria-pressed:bg-neutral-200 aria-pressed:text-black dark:aria-pressed:bg-neutral-700 dark:aria-pressed:text-white"
+          onMouseDown={event => event.preventDefault()} onClick={onToggle}>
           <SquareCheckBig size={20} />
         </button>
-        <button type="button" aria-label="发送为灵感" title="发送为灵感 (Enter)"
+        <button type="button" aria-label={sendLabel} title={sendLabel + ' (Ctrl / ⌘ + Enter)'}
           className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#111] text-white disabled:opacity-40 dark:bg-[#ededed] dark:text-[#111]"
-          disabled={disabled} onClick={() => submit(false)}>
+          disabled={disabled} onClick={submit}>
           {saving ? <LoaderCircle className="motion-safe:animate-spin" size={20} /> : <ArrowUp size={22} />}
         </button>
       </div>
