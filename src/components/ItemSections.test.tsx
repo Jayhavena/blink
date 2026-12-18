@@ -32,7 +32,7 @@ it('applies search and tabs together and excludes epoch-zero soft deletions', ()
 it('escapes user text, links HTTP safely and keeps completed content collapsed initially', () => {
   const html = renderToStaticMarkup(
     <ItemSections items={[{ ...base, content: '<b> https://example.com。javascript:alert(1)' }, done]}
-      filter="all" query="" onDeleted={vi.fn()} onError={vi.fn()}
+      filter="all" query="" onDeleted={vi.fn()} onNotify={vi.fn()}
       actions={{
         createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
         togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),

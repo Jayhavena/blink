@@ -27,7 +27,7 @@ interface Props extends RowActions {
   query: string
 }
 
-export function ItemSections({ items, filter, query, actions, onDeleted, onError }: Props) {
+export function ItemSections({ items, filter, query, actions, onDeleted, onNotify }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [now, setNow] = useState(Date.now)
   const pattern = useMemo(() => searchPattern(query), [query])
@@ -57,7 +57,7 @@ export function ItemSections({ items, filter, query, actions, onDeleted, onError
 
   function toggle(item: Item) {
     const id = item.id
-    const change = () => actions.toggleDone(id).catch(() => onError('待办状态未保存。'))
+    const change = () => actions.toggleDone(id).catch(() => onNotify('待办状态未保存。'))
     const timer = timers.current.get(id)
     if (timer !== undefined) {
       window.clearTimeout(timer)
@@ -79,7 +79,7 @@ export function ItemSections({ items, filter, query, actions, onDeleted, onError
       <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
         {rows.map(item => (
           <ItemRow key={item.id} item={item} pattern={pattern} now={now} pending={pending.has(item.id)}
-            onToggle={() => toggle(item)} actions={actions} onError={onError} onDeleted={onDeleted} />
+            onToggle={() => toggle(item)} actions={actions} onNotify={onNotify} onDeleted={onDeleted} />
         ))}
       </ul>
     )
@@ -115,7 +115,7 @@ export function ItemSections({ items, filter, query, actions, onDeleted, onError
             </button>
             {expanded && !query.trim() && (
               <button className="min-h-11 text-xs" onClick={() => actions.clearCompleted()
-                .then(onDeleted).catch(() => onError('清空失败，请重试。'))}>清空已完成</button>
+                .then(onDeleted).catch(() => onNotify('清空失败，请重试。'))}>清空已完成</button>
             )}
           </div>
           {expanded && list(completed)}

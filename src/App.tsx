@@ -20,8 +20,8 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
     setNotices(current => current.filter(notice => notice.id !== id))
   }, [])
 
-  function notify(message: string, ids?: readonly string[]) {
-    const notice = { id: nextId.current++, message, ids }
+  function notify(message: string, ids?: readonly string[], duration?: number) {
+    const notice = { id: nextId.current++, message, ids, duration }
     setNotices(current => [...current, notice])
   }
 
@@ -63,7 +63,8 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
         }} />
       <div className="relative min-h-0 flex-1">
         <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
-          <ItemSections items={items} filter={filter} query={query} actions={actions} onError={notify}
+          <ItemSections items={items} filter={filter} query={query} actions={actions}
+            onNotify={(message, duration) => notify(message, undefined, duration)}
             onDeleted={ids => {
               if (ids.length) notify(ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条`, ids)
             }} />

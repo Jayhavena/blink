@@ -4,6 +4,7 @@ import { Undo2 } from 'lucide-react'
 export interface Notice {
   id: number
   message: string
+  duration?: number
   ids?: readonly string[]
 }
 
@@ -18,7 +19,7 @@ export function UndoToast({ notice, restore, dismiss }: Props) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     if (busy) return
-    const timer = window.setTimeout(() => dismiss(notice.id), 5000)
+    const timer = window.setTimeout(() => dismiss(notice.id), notice.duration ?? 5000)
     return () => window.clearTimeout(timer)
   }, [busy, dismiss, notice])
 
