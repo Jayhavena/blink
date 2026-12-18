@@ -7,6 +7,10 @@
     color-scheme: light dark;
   }
 
+  mark {
+    @apply rounded-sm bg-neutral-800 text-white dark:bg-neutral-200 dark:text-neutral-950;
+  }
+
   body {
     @apply bg-white text-[#111111] dark:bg-[#0a0a0a] dark:text-[#ededed];
   }

@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import type { Item } from '../sync/types'
+import { ItemText, searchPattern } from './ItemText'
 import { groupItems, ItemSections } from './ItemSections'
 
 const base: Item = {
@@ -42,4 +43,21 @@ it('escapes user text, links HTTP safely and keeps completed content collapsed i
   expect(html).not.toContain('href="javascript:')
   expect(html).toContain('已完成 (1)')
   expect(html).not.toContain('Blink 笔记')
+})
+
+it('highlights every literal match without interpreting regex or HTML syntax', () => {
+  const content = '<img> [A.]* and [a.]*'
+  const query = ' [a.]* '
+  const items = [{ ...base, content }, todo]
+  expect(groupItems(items, 'all', query).notes).toEqual([items[0]])
+  const html = renderToStaticMarkup(<ItemText content={content} pattern={searchPattern(query)} />)
+  expect(html).toBe('&lt;img&gt; <mark>[A.]*</mark> and <mark>[a.]*</mark>')
+  expect(searchPattern('   ')).toBeNull()
+})
+
+it('highlights a phrase crossing a link boundary without changing its href', () => {
+  const content = '见 https://example.com/page。'
+  const html = renderToStaticMarkup(<ItemText content={content} pattern={searchPattern('见 HTTPS://EX')} />)
+  expect(html).toContain('<mark>见 </mark><a href="https://example.com/page"')
+  expect(html).toContain('<mark>https://ex</mark>ample.com/page</a>。')
 })

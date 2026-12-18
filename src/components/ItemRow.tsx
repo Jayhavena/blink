@@ -1,9 +1,9 @@
-import { useLayoutEffect, useState } from 'react'
-import { Lightbulb, Pencil, Pin, PinOff, Square, SquareCheck, Trash2 } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ChevronDown, Lightbulb, Pencil, Pin, PinOff, Square, SquareCheck, Trash2 } from 'lucide-react'
 import type { Item, SyncActions } from '../sync/types'
-import { linkify } from '../utils/linkify'
 import { formatTime } from '../utils/timeFormat'
 import { composing, useGrowingTextarea } from './Composer'
+import { ItemText } from './ItemText'
 import { ActionMenu } from './TopBar'
 
 export interface RowActions {
@@ -14,6 +14,7 @@ export interface RowActions {
 
 interface Props extends RowActions {
   item: Item
+  pattern: RegExp | null
   now: number
   pending: boolean
   onToggle: () => void
@@ -42,8 +43,28 @@ function Editor({ initial, finish }: { initial: string; finish: (value: string) 
   )
 }
 
-export function ItemRow({ item, now, pending, onToggle, actions, onDeleted, onError }: Props) {
+export function ItemRow({ item, pattern, now, pending, onToggle, actions, onDeleted, onError }: Props) {
   const [editing, setEditing] = useState(false)
+  const text = useRef<HTMLDivElement>(null)
+  const [long, setLong] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const collapsible = long && !pattern && !editing
+  const collapsed = collapsible && !expanded
+
+  // Observe the full inner text, even while its wrapper clips it to four lines.
+  useLayoutEffect(() => {
+    const node = text.current
+    if (!node || item.isTodo) return
+    const measure = () => {
+      const line = parseFloat(getComputedStyle(node).lineHeight)
+      setLong(node.getBoundingClientRect().height > 4 * line + 0.5)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [editing, item.isTodo, item.content])
+
   const done = item.isTodo && (pending || item.done)
   const Check = done ? SquareCheck : Square
   const PinIcon = item.pinned ? PinOff : Pin
@@ -57,7 +78,12 @@ export function ItemRow({ item, now, pending, onToggle, actions, onDeleted, onEr
   }
 
   return (
-    <li className="flex items-start py-1">
+    <li className={`flex items-start ${item.isTodo ? 'py-1' : 'py-3'} ${collapsible ? 'cursor-pointer' : ''}`}
+      onClick={event => {
+        if (!collapsible || !(event.target instanceof Element)) return
+        if (event.target.closest('a, button, textarea, .row-actions') || window.getSelection()?.toString()) return
+        setExpanded(value => !value)
+      }}>
       {item.isTodo && (
         <button className="-ml-2 mr-0.5 grid size-11 shrink-0 place-items-center text-neutral-500"
           role="checkbox" aria-checked={done} aria-label={item.content} onClick={onToggle}>
@@ -69,19 +95,33 @@ export function ItemRow({ item, now, pending, onToggle, actions, onDeleted, onEr
           {editing ? (
             <div className="py-1.5"><Editor initial={item.content} finish={finish} /></div>
           ) : (
-            <div tabIndex={0} role="group" aria-label="编辑条目"
-              className={`cursor-text whitespace-pre-wrap break-words pb-1 pt-2.5 leading-6 sm:pb-2.5 ${done ? 'text-neutral-500 line-through' : ''}`}
-              onClick={() => {
-                if (!window.getSelection()?.toString()) setEditing(true)
-              }}
-              onKeyDown={event => {
-                if (event.target === event.currentTarget && event.key === 'Enter') setEditing(true)
-              }}>
-              {linkify(item.content).map((segment, index) => segment.type === 'url'
-                ? <a key={index} href={segment.value} target="_blank" rel="noopener noreferrer"
-                    className="underline decoration-neutral-400 underline-offset-4"
-                    onClick={event => event.stopPropagation()}>{segment.value}</a>
-                : segment.value)}
+            <div className="pb-1 pt-2.5 sm:pb-2.5">
+              <div className={collapsed ? 'max-h-24 overflow-clip' : ''}>
+                <div ref={text} tabIndex={long ? undefined : 0} role={long ? undefined : 'group'}
+                  aria-label={long ? undefined : '编辑条目'}
+                  className={`whitespace-pre-wrap break-words leading-6 ${long ? '' : 'cursor-text'} ${done ? 'text-neutral-500 line-through' : ''}`}
+                  onClick={() => {
+                    if (!long && !window.getSelection()?.toString()) setEditing(true)
+                  }}
+                  onFocus={event => {
+                    if (collapsed && event.target.matches('a:focus-visible') &&
+                      event.target.getBoundingClientRect().bottom > event.currentTarget.parentElement!.getBoundingClientRect().bottom) {
+                      setExpanded(true)
+                    }
+                  }}
+                  onKeyDown={event => {
+                    if (!long && event.target === event.currentTarget && event.key === 'Enter') setEditing(true)
+                  }}>
+                  <ItemText content={item.content} pattern={pattern} />
+                </div>
+              </div>
+              {collapsible && (
+                <button type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
+                  className="-mb-1 mt-1 flex min-h-9 items-center gap-1 text-sm text-neutral-500 hover:text-black dark:text-neutral-400 dark:hover:text-white">
+                  {expanded ? '收起' : '展开'}
+                  <ChevronDown size={15} className={expanded ? 'rotate-180' : ''} />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -90,7 +130,7 @@ export function ItemRow({ item, now, pending, onToggle, actions, onDeleted, onEr
           <time dateTime={new Date(item.createdAt).toISOString()}>{formatTime(item.createdAt, now)}</time>
         </div>
       </div>
-      <div className="-mr-2 ml-1">
+      <div className="row-actions -mr-2 ml-1">
         <ActionMenu label="条目操作">
           <button className="menu-action" onClick={() => setEditing(true)}>
             <Pencil size={16} />编辑

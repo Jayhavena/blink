@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Inbox, SearchX } from 'lucide-react'
 import type { FilterType, Item } from '../sync/types'
+import { searchPattern } from './ItemText'
 import { ItemRow, type RowActions } from './ItemRow'
 
 export function groupItems(items: readonly Item[], filter: FilterType, query: string) {
-  const keyword = query.trim().toLowerCase()
+  const pattern = searchPattern(query)
   const todos: Item[] = []
   const notes: Item[] = []
   const completed: Item[] = []
   for (const item of items) {
-    if (item.deletedAt != null || (keyword && !item.content.toLowerCase().includes(keyword))) continue
+    if (item.deletedAt != null || (pattern && !pattern.test(item.content))) continue
     if (item.isTodo && filter !== 'note') (item.done ? completed : todos).push(item)
     if (!item.isTodo && filter !== 'todo') notes.push(item)
   }
@@ -29,6 +30,7 @@ interface Props extends RowActions {
 export function ItemSections({ items, filter, query, actions, onDeleted, onError }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [now, setNow] = useState(Date.now)
+  const pattern = useMemo(() => searchPattern(query), [query])
   const { todos, notes, completed } = useMemo(() => groupItems(items, filter, query), [items, filter, query])
 
   // Timers belong to the session, not the filtered rows. A second tap cancels the write.
@@ -76,7 +78,7 @@ export function ItemSections({ items, filter, query, actions, onDeleted, onError
     return (
       <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
         {rows.map(item => (
-          <ItemRow key={item.id} item={item} now={now} pending={pending.has(item.id)}
+          <ItemRow key={item.id} item={item} pattern={pattern} now={now} pending={pending.has(item.id)}
             onToggle={() => toggle(item)} actions={actions} onError={onError} onDeleted={onDeleted} />
         ))}
       </ul>
