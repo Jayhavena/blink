@@ -4,6 +4,7 @@ static void Check(bool ok, string name)
     Console.WriteLine("PASS " + name);
 }
 var dir = Directory.CreateTempSubdirectory();
+Recovery.Run(dir.FullName, Check);
 var path = Path.Combine(dir.FullName, "local.json");
 var book = new Notebook(path);
 book.Edit("  ", false);

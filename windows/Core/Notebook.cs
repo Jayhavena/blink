@@ -49,8 +49,17 @@ public partial class Notebook(string path, Guid? owner = null)
     {
         var next = Data with { Draft = text, Todo = todo };
         if (next == Data) return;
-        Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo));
-        Data = next;
+        try
+        {
+            Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo));
+            Data = next;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A locked staging file need not block the main snapshot. Rotate
+            // the version so an older sidecar cannot undo this edit on load.
+            Commit(next with { DraftVersion = Guid.NewGuid() });
+        }
     }
 
     public bool Save()
