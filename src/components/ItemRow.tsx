@@ -21,26 +21,57 @@ interface Props extends RowActions {
   onToggle: () => void
 }
 
-function Editor({ initial, finish }: { initial: string; finish: (value: string) => void }) {
+function Editor({ item, actions, close }: { item: Item; actions: SyncActions; close: () => void }) {
+  const [initial] = useState(item.content)
   const [text, setText] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
   const field = useGrowingTextarea(text)
+  const value = text.trim()
+  const changedElsewhere = item.content !== initial && value !== item.content && value !== initial
   useLayoutEffect(() => {
     field.current?.focus()
     field.current?.setSelectionRange(initial.length, initial.length)
   }, [field, initial])
+
+  async function save() {
+    if (!value || saving) return
+    if (value === initial || value === item.content) return close()
+    setSaving(true)
+    try {
+      await actions.updateContent(item.id, value)
+      close()
+    } catch {
+      setSaving(false)
+      setError('编辑未保存，请重试。')
+    }
+  }
+
   return (
-    <textarea ref={field} value={text} rows={1} aria-label="编辑内容"
-      className="block max-h-[40dvh] w-full resize-none rounded-md bg-neutral-100 px-2 py-1 leading-6 dark:bg-neutral-800"
-      onChange={event => setText(event.target.value)}
-      onBlur={() => finish(text.trim())}
-      onKeyDown={event => {
-        if (composing(event)) return
-        if (event.key === 'Escape') finish('')
-        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-          event.preventDefault()
-          event.currentTarget.blur()
-        }
-      }} />
+    <div className="py-1.5" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget) && !changedElsewhere && !error) void save()
+    }}>
+      <textarea ref={field} value={text} rows={1} aria-label="编辑内容" readOnly={saving}
+        aria-invalid={!value}
+        className="block max-h-[40dvh] w-full resize-none rounded-lg bg-neutral-100 px-3 py-2 leading-6 dark:bg-neutral-800"
+        onChange={event => { setText(event.target.value); setError('') }}
+        onKeyDown={event => {
+          if (composing(event) || saving) return
+          if (event.key === 'Escape') close()
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault()
+            if (!changedElsewhere && !event.repeat) void save()
+          }
+        }} />
+      {!value && <p role="status" className="mt-2 text-sm">内容不能为空，可取消以保留原文。</p>}
+      {changedElsewhere && <p role="alert" className="mt-2 text-sm">其他设备已修改这条记录。继续保存会覆盖最新内容，取消可查看新版。</p>}
+      {error && <p role="alert" className="mt-2 text-sm">{error}</p>}
+      <div className="mt-2 flex justify-end gap-2 text-sm" onPointerDown={event => event.preventDefault()}>
+        <button className="min-h-11 rounded-xl px-4" disabled={saving} onClick={close}>取消</button>
+        <button className="min-h-11 rounded-xl bg-neutral-900 px-4 text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-black"
+          disabled={saving || !value} onClick={save}>{saving ? '保存中…' : changedElsewhere ? '仍然保存' : '保存'}</button>
+      </div>
+    </div>
   )
 }
 
@@ -89,13 +120,6 @@ export function ItemRow({ item, added, pattern, now, pending, onToggle, actions,
     actions.togglePinned(item.id).catch(() => onNotify('置顶状态未保存。'))
   }
 
-  function finish(value: string) {
-    setEditing(false)
-    if (value && value !== item.content) {
-      actions.updateContent(item.id, value).catch(() => onNotify('编辑未保存，请重试。'))
-    }
-  }
-
   return (
     <li ref={row} className={`item-row ${added ? '-ml-2 rounded-lg bg-neutral-100 pl-2 dark:bg-neutral-800' : ''} -mr-2 flex items-start ${item.isTodo ? 'py-1' : 'py-3'} ${collapsible ? 'cursor-pointer' : ''}`}
       onClick={event => {
@@ -105,14 +129,14 @@ export function ItemRow({ item, added, pattern, now, pending, onToggle, actions,
       }}>
       {item.isTodo && (
         <button className="-ml-2 mr-0.5 grid size-11 shrink-0 place-items-center text-neutral-500"
-          role="checkbox" aria-checked={done} aria-label={item.content} onClick={onToggle}>
+          role="checkbox" aria-checked={done} aria-label={item.content} disabled={editing} onClick={onToggle}>
           <Check size={20} strokeWidth={1.7} />
         </button>
       )}
       <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="min-w-0">
           {editing ? (
-            <div className="py-1.5"><Editor initial={item.content} finish={finish} /></div>
+            <Editor item={item} actions={actions} close={() => setEditing(false)} />
           ) : (
             <div className="pb-1 pt-2.5 sm:pb-2.5">
               <div className={collapsed ? 'max-h-24 overflow-clip' : ''}
@@ -144,13 +168,13 @@ export function ItemRow({ item, added, pattern, now, pending, onToggle, actions,
             </div>
           )}
         </div>
-        <div className="row-time flex items-center gap-2 pb-2 text-xs text-neutral-500 sm:col-start-2 sm:row-start-1 sm:ml-3 sm:h-11 sm:pb-0 dark:text-neutral-400">
+        {!editing && <div className="row-time flex items-center gap-2 pb-2 text-xs text-neutral-500 sm:col-start-2 sm:row-start-1 sm:ml-3 sm:h-11 sm:pb-0 dark:text-neutral-400">
           {item.pinned && <Pin size={13} fill="currentColor" aria-label="已置顶" />}
           {added ? <span>已添加</span> : (
             <time dateTime={new Date(item.createdAt).toISOString()}>{formatTime(item.createdAt, now)}</time>
           )}
-        </div>
-        <div className="row-actions col-start-2 row-start-1 ml-1 flex items-center sm:col-start-3">
+        </div>}
+        {!editing && <div className="row-actions col-start-2 row-start-1 ml-1 flex items-center sm:col-start-3">
           <button type="button" aria-label="复制" title="复制" className="quick-action icon-button w-9" onClick={copy}>
             <Copy size={17} />
           </button>
@@ -176,7 +200,7 @@ export function ItemRow({ item, added, pattern, now, pending, onToggle, actions,
               <Trash2 size={16} />删除
             </button>
           </ActionMenu>
-        </div>
+        </div>}
       </div>
     </li>
   )

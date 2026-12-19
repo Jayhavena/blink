@@ -10,7 +10,8 @@ type View = ReturnType<SyncAdapter['useItems']>
 // reconnect as well, including deletions missed while the browser was asleep.
 export async function exchange(db: SupabaseClient, owner: string, state: Snapshot) {
   const acknowledged = new Set<string>()
-  for (const { request, ids, patch } of state.queue) {
+  // Checkpoint large imports so a lost response only retries one batch.
+  for (const { request, ids, patch } of state.queue.slice(0, 32)) {
     const { error } = await db.rpc('blink_apply', {
       p_owner: owner, p_request: request, p_ids: ids, p_patch: patch,
     })
@@ -48,25 +49,45 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
   let live = false
   let cacheStatus: View['cacheStatus'] = 'loading'
   let timer: number
+  let pendingCount = 0
+  const timeKey = 'blink:last-sync:' + project + ':' + owner
+  let lastSyncedAt: number | null = null
+  try {
+    const saved = Number(localStorage.getItem(timeKey))
+    if (saved > 0 && Number.isFinite(new Date(saved).getTime())) lastSyncedAt = saved
+  } catch { /* Sync still works without the optional timestamp. */ }
   let items: View['items'] = []
   const actions = itemActions(async plan => {
     if (stopped) throw new Error('登录状态已变化')
     const saved = await cache(state => {
       if (stopped) throw new Error('登录状态已变化')
       const op = plan(visibleItems(state, owner))
-      if (op) state.queue.push(op)
+      if (Array.isArray(op)) state.queue = state.queue.concat(op)
+      else if (op) state.queue.push(op)
     })
     if (stopped) return
     show(saved)
     tabs?.postMessage('queued')
     wake()
-  })
+  }, owner)
+
+  function report(status: SyncStatus) {
+    if (stopped) return
+    publish({ items, actions, cacheStatus, pendingCount, lastSyncedAt, retrySync,
+      status: navigator.onLine ? status : 'offline' })
+  }
+
+  function retrySync() {
+    report('syncing')
+    wake()
+  }
 
   function show(state: Snapshot, status: SyncStatus = 'syncing') {
     if (stopped) return
     cacheStatus = 'ready'
     items = visibleItems(state, owner)
-    publish({ items, actions, cacheStatus, status: navigator.onLine ? status : 'offline' })
+    pendingCount = state.queue.length
+    report(status)
   }
 
   function wake() {
@@ -94,11 +115,15 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
       if (stopped) return
       if (changed) tabs?.postMessage('pulled')
       healthy = true
+      if (!latest.queue.length && navigator.onLine) {
+        lastSyncedAt = Date.now()
+        try { localStorage.setItem(timeKey, String(lastSyncedAt)) } catch { /* In-memory only. */ }
+      }
       show(latest, latest.queue.length ? 'syncing' : 'synced')
       if (latest.queue.length) again = true
     } catch {
       if (cacheStatus === 'loading') cacheStatus = 'error'
-      if (!stopped) publish({ items, actions, cacheStatus, status: 'offline' })
+      report('offline')
     } finally {
       busy = false
       if (!stopped && navigator.onLine) {
@@ -118,12 +143,12 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     })
   if (tabs) tabs.onmessage = wake
   function offline() {
-    if (!stopped) publish({ items, actions, cacheStatus, status: 'offline' })
+    report('offline')
   }
   window.addEventListener('online', wake)
   window.addEventListener('offline', offline)
   window.addEventListener('focus', wake)
-  publish({ items, actions, cacheStatus, status: navigator.onLine ? 'syncing' : 'offline' })
+  report('syncing')
   wake()
   return () => {
     stopped = true

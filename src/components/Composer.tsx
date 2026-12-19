@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ArrowUp, Lightbulb, LoaderCircle, SquareCheckBig } from 'lucide-react'
 import type { SyncActions } from '../sync/types'
-import { clearDraft, readDraft, writeDraft } from '../utils/draftStorage'
+import { persistDraft, recoverDraft } from '../utils/draftRecovery'
+import { readDraft } from '../utils/draftStorage'
 
 export function composing(event: KeyboardEvent<HTMLTextAreaElement>) {
   return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
@@ -28,28 +29,52 @@ interface Props {
   userId: string
   createItem: SyncActions['createItem']
   asTodo: boolean
+  onRestoreMode: (todo: boolean) => void
   onToggle: () => void
   onSaved: (id: string) => void
 }
 
-export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Props) {
+export function Composer({ userId, createItem, asTodo, onRestoreMode, onToggle, onSaved }: Props) {
   const [draft, setDraft] = useState(() => readDraft(userId))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const field = useGrowingTextarea(draft)
   const disabled = saving || !draft.trim()
 
+  const touched = useRef(false)
+  const mode = useRef(asTodo)
+  useLayoutEffect(() => {
+    let active = true
+    void recoverDraft(userId).then(copy => {
+      if (!copy || !active || touched.current) return
+      mode.current = copy.todo
+      setDraft(copy.text)
+      onRestoreMode(copy.todo)
+    })
+    return () => { active = false }
+  }, [userId, onRestoreMode])
+
+  useLayoutEffect(() => {
+    if (mode.current === asTodo) return
+    touched.current = true
+    mode.current = asTodo
+    if (draft && draft === readDraft(userId) && !persistDraft(userId, draft, asTodo)) {
+      setError('无法保存本机草稿，请勿关闭页面。')
+    }
+  }, [asTodo, draft, userId])
+
   const Mode = asTodo ? SquareCheckBig : Lightbulb
   const sendLabel = asTodo ? '发送为待办' : '发送为灵感'
 
   async function submit() {
     if (disabled) return
+    touched.current = true
     setSaving(true)
     setError('')
     try {
       const id = await createItem(draft.trim(), asTodo)
       // A later edit (including one in another tab) must survive a slow write.
-      if (readDraft(userId) === draft && !clearDraft(userId)) setError('已保存，但无法清除本机草稿。')
+      if (readDraft(userId) === draft && !persistDraft(userId, '', false)) setError('已保存，但无法清除本机草稿。')
       setDraft(current => current === draft ? '' : current)
       onSaved(id)
     } catch {
@@ -71,8 +96,9 @@ export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Prop
           className="max-h-[30dvh] min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 leading-6 outline-none placeholder:text-neutral-500"
           onChange={event => {
             const value = event.target.value
+            touched.current = true
             setDraft(value)
-            setError(writeDraft(userId, value) ? '' : '无法保存本机草稿，请勿关闭页面。')
+            setError(persistDraft(userId, value, asTodo) ? '' : '无法保存本机草稿，请勿关闭页面。')
           }}
           onKeyDown={event => {
             if (event.key !== 'Enter' || composing(event) || event.shiftKey || event.altKey) return

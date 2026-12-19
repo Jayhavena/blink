@@ -3,7 +3,9 @@ import type { Item } from '../sync/types'
 const activeItems = (items: readonly Item[]) => items.filter(item => item.deletedAt == null)
 
 export function formatItemsAsJson(items: readonly Item[]): string {
-  return JSON.stringify(activeItems(items), null, 2)
+  return JSON.stringify({
+    format: 'Blink', version: 1, exportedAt: new Date().toISOString(), items: activeItems(items),
+  }, null, 2)
 }
 
 export function formatItemsAsMarkdown(items: readonly Item[]): string {
@@ -25,6 +27,11 @@ export function formatItemsAsMarkdown(items: readonly Item[]): string {
   return blocks.join('\n\n') + '\n'
 }
 
+export function exportName(json: boolean, now = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `Blink-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.${json ? 'json' : 'md'}`
+}
+
 export function downloadItems(items: readonly Item[], format: 'markdown' | 'json'): void {
   const json = format === 'json'
   const content = json ? formatItemsAsJson(items) : formatItemsAsMarkdown(items)
@@ -33,7 +40,7 @@ export function downloadItems(items: readonly Item[], format: 'markdown' | 'json
   const url = URL.createObjectURL(new Blob([content], { type: `${type};charset=utf-8` }))
   try {
     link.href = url
-    link.download = json ? 'Blink.json' : 'Blink.md'
+    link.download = exportName(json)
     document.body.append(link)
     link.click()
   } finally {

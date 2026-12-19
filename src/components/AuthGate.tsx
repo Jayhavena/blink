@@ -129,12 +129,12 @@ function LoginFrame({ children }: { children: ReactNode }) {
 
 interface GateProps {
   adapter: SyncAdapter | null
-  children: (adapter: SyncAdapter, userId: string) => ReactNode
+  children: (adapter: SyncAdapter, userId: string, email?: string) => ReactNode
 }
 
 function Session({ adapter, children }: GateProps & { adapter: SyncAdapter }) {
   const auth = adapter.useAuth()
-  if (auth.status === 'signedIn') return children(adapter, auth.userId)
+  if (auth.status === 'signedIn') return children(adapter, auth.userId, auth.email)
 
   return (
     <LoginFrame>

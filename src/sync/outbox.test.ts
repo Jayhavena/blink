@@ -14,8 +14,9 @@ function local(rows: Item[] = []) {
   const items = () => visibleItems(state, 'a')
   const actions = itemActions(async plan => {
     const change = plan(items())
-    if (change) state.queue.push(change)
-  })
+    if (Array.isArray(change)) state.queue.push(...change)
+    else if (change) state.queue.push(change)
+  }, 'a')
   return { state, items, actions }
 }
 
@@ -76,7 +77,7 @@ it('does not resurrect remote deletes or complete a remotely converted note', as
 })
 
 it('rejects the submit when durable storage fails', async () => {
-  const actions = itemActions(async () => { throw new Error('quota') })
+  const actions = itemActions(async () => { throw new Error('quota') }, 'a')
   await expect(actions.createItem('保留草稿')).rejects.toThrow('quota')
 })
 
@@ -87,4 +88,38 @@ it('keeps invalid text out of the queue without rejecting valid emoji', async ()
   await actions.createItem('💡')
   expect(state.queue).toHaveLength(1)
   expect(items()[0].content).toBe('💡')
+})
+
+it('restores old backups as new records and rechecks queued copies on repeat', async () => {
+  const { actions, items, state } = local([{ ...note, deletedAt: 3 }])
+  const backup = JSON.stringify([note, { ...done, pinned: true }, note, { ...note, id: 'gone', deletedAt: 0 }])
+  expect(await actions.importBackup(backup)).toBe(2)
+  expect(items()).toEqual([
+    { ...note, id: expect.any(String) }, { ...done, pinned: true, id: expect.any(String) },
+  ])
+  expect(items()[0].id).not.toBe(note.id)
+  expect(state.queue).toHaveLength(4)
+  expect(await actions.importBackup(backup)).toBe(0)
+  expect(state.queue).toHaveLength(4)
+})
+
+it('never overwrites existing text or drops repeated tasks created later', async () => {
+  const { actions, items } = local([note])
+  const backup = [{ ...note, content: '旧版' }, { ...note, id: 'later', createdAt: 9 }]
+  expect(await actions.importBackup(JSON.stringify(backup))).toBe(1)
+  expect(items().map(row => row.content)).toEqual(['灵感', '灵感'])
+})
+
+it('fails the entire import before writing any mixed-owner or invalid backup', async () => {
+  const { state, actions } = local()
+  for (const invalid of [
+    { ownerId: 'b' }, { done: true }, { doneAt: 0 }, { updatedAt: 1e22 }, { pinned: 1 },
+    { content: '\ud800' }, { content: '  ' }, { content: 'abc\0' }, { id: null },
+  ]) {
+    await expect(actions.importBackup(JSON.stringify([note, { ...note, ...invalid }]))).rejects.toThrow()
+  }
+  for (const text of ['not json', '{}', '{"format":"Blink","version":2,"items":[]}']) {
+    await expect(actions.importBackup(text)).rejects.toThrow()
+  }
+  expect(state.queue).toHaveLength(0)
 })

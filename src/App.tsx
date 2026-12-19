@@ -6,12 +6,14 @@ import { TopBar } from './components/TopBar'
 import { UndoToast, type Notice } from './components/UndoToast'
 import { syncAdapter } from './sync/syncAdapter'
 import type { FilterType, SyncAdapter } from './sync/types'
+import { localDraft } from './utils/draftRecovery'
 import { downloadItems } from './utils/exportData'
 
-function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }) {
-  const { items, cacheStatus, status, actions } = adapter.useItems()
+function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: string; email?: string }) {
+  const view = adapter.useItems()
+  const { items, cacheStatus, status, actions } = view
   const [filter, setFilter] = useState<FilterType>('all')
-  const [asTodo, setAsTodo] = useState(false)
+  const [asTodo, setAsTodo] = useState(() => localDraft(userId).todo)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<Notice[]>([])
   const [added, setAdded] = useState<{ id: string; todo: boolean } | null>(null)
@@ -53,7 +55,7 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-6">
-      <TopBar filter={filter} onFilter={select} query={query} onSearch={search} status={status}
+      <TopBar userId={userId} filter={filter} onFilter={select} query={query} onSearch={search} view={view} email={email}
         onExport={format => {
           if (cacheStatus !== 'ready' || (!items.length && status !== 'synced')) {
             notify('记录尚未加载完成，请稍后再导出。')
@@ -68,7 +70,7 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
         onSignOut={signOut}
       />
       <Composer userId={userId} createItem={actions.createItem} asTodo={asTodo}
-        onToggle={() => setAsTodo(value => !value)}
+        onRestoreMode={setAsTodo} onToggle={() => setAsTodo(value => !value)}
         onSaved={id => {
           setQuery('')
           if (filter !== 'all') setFilter(asTodo ? 'todo' : 'note')
@@ -100,7 +102,7 @@ export default function App({ adapter = syncAdapter }: { adapter?: SyncAdapter |
   return (
     <main className="mx-auto flex h-[100dvh] max-w-[680px] flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       <AuthGate adapter={adapter}>
-        {(session, userId) => <Workspace key={userId} adapter={session} userId={userId} />}
+        {(session, userId, email) => <Workspace email={email} key={userId} adapter={session} userId={userId} />}
       </AuthGate>
     </main>
   )

@@ -1,7 +1,8 @@
+import { missingItems, parseBackup } from './backup'
 import type { Item, SyncActions } from './types'
 import type { Change, Patch } from './outbox'
 
-export type Enqueue = (plan: (items: Item[]) => Change | null) => Promise<void>
+export type Enqueue = (plan: (items: Item[]) => Change | Change[] | null) => Promise<void>
 
 function trimmed(content: string) {
   if (!content.trim()) throw new Error('内容不能为空')
@@ -15,7 +16,7 @@ function change(ids: string[], patch: Patch): Change | null {
   return ids.length ? { request: crypto.randomUUID(), ids, patch } : null
 }
 
-export function itemActions(enqueue: Enqueue): SyncActions {
+export function itemActions(enqueue: Enqueue, owner: string): SyncActions {
   function update(id: string, build: (item: Item, now: number) => Partial<Patch>) {
     return enqueue(items => {
       const item = items.find(row => row.id === id)
@@ -35,6 +36,24 @@ export function itemActions(enqueue: Enqueue): SyncActions {
         })
       })
       return id
+    },
+    async importBackup(text) {
+      const rows = parseBackup(text, owner)
+      let count = 0
+      await enqueue(items => {
+        // Recheck duplicates inside the same IndexedDB transaction as the queue write.
+        const changes: Change[] = []
+        for (const { content, isTodo, createdAt, updatedAt, pinned, done, doneAt } of missingItems(rows, items)) {
+          const ids = [crypto.randomUUID()]
+          changes.push({ request: crypto.randomUUID(), ids, patch: { content, isTodo, createdAt, updatedAt } })
+          // The existing insert RPC initializes default flags. Restore the rest as field patches.
+          if (pinned) changes.push({ request: crypto.randomUUID(), ids, patch: { pinned, updatedAt } })
+          if (done) changes.push({ request: crypto.randomUUID(), ids, patch: { done, doneAt, updatedAt } })
+          count++
+        }
+        return changes
+      })
+      return count
     },
     updateContent: (id, content) => update(id, () => ({ content: trimmed(content) })),
     toggleTodo: id => update(id, item => ({ isTodo: !item.isTodo, done: false, doneAt: null })),

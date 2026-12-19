@@ -75,3 +75,11 @@ it('refuses missing settings, secret keys and unencrypted remote endpoints', () 
   expect(fromConfig('https://example.invalid', 'sb_secret_fixture')).toBeNull()
   expect(fromConfig('http://example.invalid', 'sb_publishable_fixture')).toBeNull()
 })
+
+it('acknowledges only the bounded batch that actually reached the server', async () => {
+  const { db, rpc } = backend()
+  const queue = Array.from({ length: 35 }, (_, i) => ({ ...local.queue[0], request: String(i) }))
+  const { acknowledged } = await exchange(db, 'a', { ...local, queue })
+  expect(rpc).toHaveBeenCalledTimes(32)
+  expect([...acknowledged]).toEqual(queue.slice(0, 32).map(change => change.request))
+})
