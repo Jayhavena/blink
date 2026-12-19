@@ -3,6 +3,7 @@ package io.github.jayhavena.blink;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -12,6 +13,7 @@ import android.view.WindowInsets;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebMessage;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -31,6 +33,8 @@ public final class MainActivity extends Activity {
     private static final int SAVE = 1;
     private WebView browser;
     private String pendingExport;
+    private String pendingShare;
+    private boolean pageReady;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -51,6 +55,7 @@ public final class MainActivity extends Activity {
         browser = new WebView(this);
         browser.setBackgroundColor(getColor(R.color.canvas));
         WebSettings settings = browser.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " BlinkAndroid/1.1.0");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -60,10 +65,84 @@ public final class MainActivity extends Activity {
         browser.setDownloadListener((url, agent, disposition, mime, size) -> saveBlob(url, mime));
         frame.addView(browser);
         setContentView(frame);
+        if (state == null) receiveShare(getIntent());
         browser.loadUrl(HOME);
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        receiveShare(intent);
+    }
+
+    private void receiveShare(Intent intent) {
+        if (!Intent.ACTION_SEND.equals(intent.getAction())
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        // Never replay the original payload on a launcher resume or recreation.
+        setIntent(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN));
+        if (!"text/plain".equals(intent.getType()) || intent.hasExtra(Intent.EXTRA_STREAM)) {
+            notice("仅支持分享文字或链接");
+            return;
+        }
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        ClipData clip = intent.getClipData();
+        if (text == null && clip != null && clip.getItemCount() == 1) {
+            // Do not coerce URIs to text or open another app's content provider.
+            text = clip.getItemAt(0).getText();
+        }
+        if (text == null || text.toString().trim().isEmpty()) {
+            notice("没有可分享的文字");
+            return;
+        }
+        if (pendingShare != null) {
+            notice("请先处理上一条分享，再重新分享");
+            return;
+        }
+        pendingShare = text.toString();
+        deliverShare(0);
+    }
+
+    private void deliverShare(int attempt) {
+        if (pendingShare == null || browser == null || !pageReady || !HOME.equals(browser.getUrl())) return;
+        WebView page = browser;
+        String text = pendingShare;
+        // The script is constant. Shared text travels as data to the trusted origin only.
+        page.evaluateJavascript("document.documentElement.dataset.blinkShare", state -> {
+            if (page != browser || text != pendingShare || !pageReady || !HOME.equals(page.getUrl())) return;
+            if ("\"ready\"".equals(state)) {
+                page.postWebMessage(new WebMessage("blink-share:" + text), Uri.parse(HOME));
+            } else if ("\"busy\"".equals(state)) {
+                notice("请先处理上一条分享，再重新分享");
+            } else if (attempt < 20) {
+                page.postDelayed(() -> deliverShare(attempt + 1), 250);
+                return;
+            } else {
+                notice("请先更新 Blink 网页至 1.3 或更高版本，再重新分享");
+            }
+            pendingShare = null;
+        });
+    }
+
+    @Override public void onBackPressed() {
+        if (browser == null || !HOME.equals(browser.getUrl())) {
+            super.onBackPressed();
+            return;
+        }
+        // Cancel the preview on Android Back, including predictive back on compatible hosts.
+        browser.evaluateJavascript("(()=>{const d=document.querySelector('dialog[data-blink-share-dialog][open]');"
+            + "if(!d)return false;if(d.dispatchEvent(new Event('cancel',{cancelable:true})))d.close();return true})()",
+            handled -> { if (!"true".equals(handled) && !isFinishing()) super.onBackPressed(); });
+    }
+
     private final class BlinkClient extends WebViewClient {
+        @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+            pageReady = false;
+        }
+
+        @Override public void onPageFinished(WebView view, String url) {
+            pageReady = HOME.equals(url);
+            deliverShare(0);
+        }
+
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             // A terminated WebView cannot be reused, even after a reload.
             releaseBrowser();
