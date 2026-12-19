@@ -41,13 +41,15 @@ Check(book.PendingWrites.Length == 0 && owned.Data.Notes.Length == 1, "local iso
 try { await owned.Sync(http, user with { Owner = Guid.NewGuid() }, default); throw new Exception(); }
 catch (InvalidOperationException) { }
 Check(service.Calls == 0, "wrong owner blocked");
-foreach (string mode in new[] { "lost", "wrong", "401", "cancel" })
+foreach (string mode in new[] { "offline", "lost", "wrong", "missing", "401", "ack-write", "cancel" })
 {
     service.Mode = mode;
+    if (mode == "ack-write") Directory.CreateDirectory(userPath + ".new");
     try { await owned.Sync(http, user, service.Cancel.Token); throw new Exception(); }
-    catch (HttpRequestException e) when (mode == "lost" || mode == "401" && e.StatusCode == System.Net.HttpStatusCode.Unauthorized) { }
-    catch (InvalidDataException) when (mode == "wrong") { }
+    catch (HttpRequestException e) when (mode is "offline" or "lost" || mode == "401" && e.StatusCode == System.Net.HttpStatusCode.Unauthorized) { }
+    catch (InvalidDataException) when (mode is "wrong" or "missing") { }
     catch (OperationCanceledException) when (mode == "cancel") { }
+    catch (UnauthorizedAccessException) when (mode == "ack-write") { Directory.Delete(userPath + ".new"); }
     owned = new(userPath, user.Owner);
     var retry = owned.PendingWrites.Single();
     Check(retry.Request == pending.Request && retry.Item == pending.Item, mode + " retains IDs");
@@ -93,6 +95,7 @@ class TestService : HttpMessageHandler
         if (uri.AbsolutePath.EndsWith("/verify")) return Json(new { user = new { id = Owner }, access_token = "fake" });
         Calls++;
         if (request.Headers.Authorization?.Parameter != "fake") throw new Exception();
+        if (Mode == "offline") throw new HttpRequestException("unreachable");
         if (Mode == "401") return new(System.Net.HttpStatusCode.Unauthorized);
         if (uri.AbsolutePath.EndsWith("/blink_apply"))
         {
@@ -104,6 +107,7 @@ class TestService : HttpMessageHandler
         }
         if (uri.AbsolutePath.EndsWith("/blink_receipts"))
         {
+            if (Mode == "missing") return Json(Array.Empty<object>());
             if (Mode == "cancel") Cancel.Cancel();
             return Json(new[] { new { owner_id = Mode == "wrong" ? Guid.NewGuid() : Owner, request_id = Applied.Single().Item1 } });
         }

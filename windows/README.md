@@ -1,6 +1,6 @@
 # Blink Windows
 
-.NET 10 SDK 下运行 bash windows/package.sh。解压整个 ZIP 后普通用户启动 Blink.exe，无需安装运行时，不设置开机启动。未签名。仅驻留期间 Ctrl+Alt+B 可用，冲突时单击托盘，系统阻止聚焦时点任务栏。右键托盘退出。数据在 %LOCALAPPDATA%\BlinkNative 下，以明文保存，仅适合个人 Windows 账户。磁盘错误请保留窗口，先复制文字再排查。不要删除损坏的文件。
+.NET 10 SDK、Python 3、zip 和 unzip 环境下运行 bash windows/package.sh。解压整个 ZIP 后普通用户启动 Blink.exe，无需安装运行时，不设置开机启动。未签名。仅驻留期间 Ctrl+Alt+B 可用，冲突时单击托盘，系统阻止聚焦时点任务栏。右键托盘退出。数据在 %LOCALAPPDATA%\BlinkNative 下，以明文保存，仅适合个人 Windows 账户。磁盘错误请保留窗口，先复制文字再排查。不要删除损坏的文件。
 
 ## Windows 11 人工验收（均未执行）
 
@@ -30,3 +30,19 @@
 - Bash、Docker、OpenSSL、curl 和 .NET 10 环境运行 bash windows/integration.sh 和 bash windows/otp.sh。测试自行创建和回收临时容器。前者运行现有 SQL，模拟 auth.uid，验证 PostgREST 写入与隔离。后者用 GoTrue、Mailpit 完成邮件验证码。两个测试各自独立，未覆盖完整网关。
 - Windows 11 安装 .NET 10 SDK 后在交互式桌面运行 dotnet run --project windows/Smoke。使用临时目录和真实窗口按钮，不模拟按键。仍需完成上方手工验收。
 - Windows 另测摘录源切换、无文本 PDF、箭头检索复制、多行原文与复盘链接。账号 A 离线保存后退出，登录 B 不应看到或上传 A 的内容，再回 A 同步并核对单条回执。
+
+## 本轮补充验收
+
+解压到普通用户可写的目录。首次验收建议用干净的 Windows 11 x64 普通账户，不装 .NET SDK。先关闭其他 Blink 实例。在解压目录打开 PowerShell，运行以下命令。测试短暂显示临时窗口，期间请勿操作键鼠。
+
+```powershell
+$test = Start-Process -FilePath .\Blink.exe -ArgumentList '--smoke-test' -Wait -PassThru
+$test.ExitCode
+```
+
+0 表示入口测试通过，其他值或挂起均需排查。测试使用临时目录，预占 Ctrl+Alt+B，检查冲突提示对应的注册状态、托盘菜单唤起、草稿、模拟写入失败后重试、重复保存、搜索、参考卡焦点和退出清理。不改个人笔记，不需要联网。测试通过后仍须普通双击启动并做上方人工验收。若干净机器启动失败，保留错误窗口和系统版本信息。
+
+- 首次启动后输入任意多行中文，Esc 收起。再次启动同一个 Blink.exe，确认仍只有一个托盘图标且草稿未变。用任务管理器结束进程，重新打开核对草稿。保存后再强退重启，确认只有一条且输入框为空。
+- 在 Edge 与 IntelliJ 各做 5 次 Ctrl+Alt+B，分别记下从按键到首字出现的耗时。测试中文选词 Enter、取消候选 Esc、长按 Ctrl+Enter 和鼠标双击保存。
+- 单击选中一条记录，点击「置顶参考」。参考卡只展示所选原文。Esc 收起速记后返回 Edge 或 IntelliJ 输入连续字符，确认没有焦点跳转。在参考卡点关闭，继续输入并检查文字仍落在原应用。再次置顶另一条，应只有一张卡。退出账号应立即关闭。参考卡不跨重启保留。
+- 磁盘拒绝所有写入时，保留窗口并手动复制最新文本，恢复磁盘后重试。此时强退只能恢复上一次持久写入的内容。
