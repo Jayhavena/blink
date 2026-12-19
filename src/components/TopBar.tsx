@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Ellipsis, FileJson, FileText, Info, LogOut, RefreshCw, Search, UserRound, X, Zap } from 'lucide-react'
+import { Ellipsis, FileJson, FileText, Import, Info, LogOut, RefreshCw, Search, UserRound, X, Zap } from 'lucide-react'
+import { ImportDialog } from './ImportDialog'
 import { VersionDialog } from './VersionDialog'
 import type { FilterType, SyncAdapter } from '../sync/types'
 
@@ -84,15 +85,16 @@ interface Props {
   query: string
   onSearch: (query: string) => void
   view: ReturnType<SyncAdapter['useItems']>
+  userId: string
   email?: string
   onExport: (format: 'markdown' | 'json') => void
   onSignOut: () => void
 }
 
-export function TopBar({ filter, onFilter, query, onSearch, view, email, onExport, onSignOut }: Props) {
+export function TopBar({ filter, onFilter, query, onSearch, view, email, userId, onExport, onSignOut }: Props) {
   const { status } = view
-  const [account, setAccount] = useState(false)
-  const [versions, setVersions] = useState(false)
+  const [dialog, setDialog] = useState<'account' | 'versions' | 'import' | null>(null)
+  const close = () => setDialog(null)
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -124,14 +126,16 @@ export function TopBar({ filter, onFilter, query, onSearch, view, email, onExpor
             {statuses[status]}
           </span>
           <ActionMenu label="更多操作">
-            <button className="menu-action" onClick={() => setAccount(true)}><UserRound size={17} />账号与同步</button>
-            <button className="menu-action" onClick={() => setVersions(true)}><Info size={17} />版本与更新</button>
+            <button className="menu-action" onClick={() => setDialog('account')}><UserRound size={17} />账号与同步</button>
+            <button className="menu-action" onClick={() => setDialog('versions')}><Info size={17} />版本与更新</button>
             <button className="menu-action" onClick={() => onExport('markdown')}><FileText size={17} />导出 Markdown</button>
             <button className="menu-action" onClick={() => onExport('json')}><FileJson size={17} />导出 JSON</button>
+            <button className="menu-action" onClick={() => setDialog('import')}><Import size={17} />导入 JSON 备份</button>
             <button className="menu-action" onClick={onSignOut}><LogOut size={17} />退出登录</button>
           </ActionMenu>
-          {account && <AccountDialog email={email} view={view} onClose={() => setAccount(false)} />}
-          {versions && <VersionDialog onClose={() => setVersions(false)} />}
+          {dialog === 'account' && <AccountDialog email={email} view={view} onClose={close} />}
+          {dialog === 'versions' && <VersionDialog onClose={close} />}
+          {dialog === 'import' && <ImportDialog userId={userId} view={view} onClose={close} />}
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between gap-3 sm:mt-5">

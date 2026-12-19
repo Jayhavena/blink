@@ -54,7 +54,7 @@ function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: s
 
   return (
     <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-6">
-      <TopBar filter={filter} onFilter={select} query={query} onSearch={search} view={view} email={email}
+      <TopBar userId={userId} filter={filter} onFilter={select} query={query} onSearch={search} view={view} email={email}
         onExport={format => {
           if (cacheStatus !== 'ready' || (!items.length && status !== 'synced')) {
             notify('记录尚未加载完成，请稍后再导出。')
