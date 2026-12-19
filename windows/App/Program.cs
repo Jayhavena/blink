@@ -66,6 +66,8 @@ partial class Capture : Window
         Top(status);
         SetupSync(Top);
         actions.Children.Add(ActionButton("摘录",Clips));
+        actions.Children.Add(ActionButton("查看与追加",Details));
+        recent.MouseDoubleClick+=(_,_)=>Details();
         Top(ActionButton("复制所选记录", Copy));
         panel.Children.Add(recent);
         Restore();

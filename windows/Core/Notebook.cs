@@ -6,7 +6,7 @@ public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? D
         $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt!=null ? " · 仅本机" : "")}\n{Content}";
 }
 
-public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null);
+public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null, Thought[]? Thoughts=null);
 
 public partial class Notebook(string path, Guid? owner=null)
 {
@@ -60,4 +60,18 @@ public partial class Notebook
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),false,Excerpt:clip);
         Commit(Data with { Notes=[note,..Data.Notes] });
     }
+}
+
+public record Thought(Guid Id, Guid Parent, long At, string Body);
+public partial class Notebook
+{
+    public Thought[] Thoughts => Data.Thoughts ?? [];
+    public void Append(Guid id,string text)
+    {
+        if (!Data.Notes.Any(n=>n.Id==id) || string.IsNullOrWhiteSpace(text)) throw new ArgumentException();
+        var thought=new Thought(Guid.NewGuid(),id,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),text.Trim());
+        Commit(Data with { Thoughts=[..Thoughts,thought] });
+    }
+    public string Detail(Note note) => note + string.Concat(Thoughts.Where(t=>t.Parent==note.Id)
+        .Select(t=>$"\n\n想法 · {DateTimeOffset.FromUnixTimeMilliseconds(t.At).LocalDateTime:g}\n{t.Body}"));
 }

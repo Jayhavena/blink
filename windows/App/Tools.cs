@@ -73,4 +73,29 @@ partial class Capture
         };
         window.ShowDialog();
     }
+
+    void Details()
+    {
+        if (recent.SelectedItem is not Note note) { status.Text="请先选中一条记录"; return; }
+        var target=book;
+        var panel=new StackPanel();
+        var window=Tool("查看记录",panel);
+        var body=Field(panel,"原文与想法",265);
+        body.IsReadOnly=true;
+        body.Text=target.Detail(note);
+        var input=Field(panel,"追加私人想法 · 仅本机");
+        var info=new TextBlock();
+        panel.Children.Add(ActionButton("追加",()=>
+        {
+            if (target!=book) { info.Text="账号已切换"; return; }
+            try { target.Append(note.Id,input.Text); }
+            catch { info.Text="追加失败，请检查内容与磁盘"; return; }
+            input.Clear();
+            body.Text=target.Detail(note);
+            body.ScrollToEnd();
+            info.Text="已追加";
+        }));
+        panel.Children.Add(info);
+        window.ShowDialog();
+    }
 }
