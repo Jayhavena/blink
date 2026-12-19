@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthGate } from './components/AuthGate'
 import { Composer } from './components/Composer'
 import { ItemSections } from './components/ItemSections'
+import { ShareDialog, type PendingShare } from './components/ShareDialog'
 import { TopBar } from './components/TopBar'
 import { UndoToast, type Notice } from './components/UndoToast'
 import { syncAdapter } from './sync/syncAdapter'
@@ -9,7 +10,14 @@ import type { FilterType, SyncAdapter } from './sync/types'
 import { localDraft } from './utils/draftRecovery'
 import { downloadItems } from './utils/exportData'
 
-function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: string; email?: string }) {
+interface WorkspaceProps {
+  adapter: SyncAdapter
+  userId: string
+  email?: string
+  share: PendingShare | null
+}
+
+function Workspace({ adapter, userId, email, share }: WorkspaceProps) {
   const view = adapter.useItems()
   const { items, cacheStatus, status, actions } = view
   const [filter, setFilter] = useState<FilterType>('all')
@@ -48,6 +56,12 @@ function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: s
     adapter.signOut().catch(() => notify('退出失败，请重试。'))
   }
 
+  function reveal(id: string, todo: boolean, shared = false) {
+    setQuery('')
+    if (filter !== 'all' && (filter === 'todo') !== todo) setFilter(shared ? 'all' : todo ? 'todo' : 'note')
+    setAdded({ id, todo })
+  }
+
   function search(value: string) {
     setAdded(null)
     setQuery(value)
@@ -77,13 +91,10 @@ function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: s
         }}
         onSignOut={signOut}
       />
+      {share && <ShareDialog share={share} createItem={actions.createItem} onSaved={(id, todo) => reveal(id, todo, true)} />}
       <Composer userId={userId} createItem={actions.createItem} asTodo={asTodo}
         onRestoreMode={setAsTodo} onToggle={() => setAsTodo(value => !value)}
-        onSaved={id => {
-          setQuery('')
-          if (filter !== 'all') setFilter(asTodo ? 'todo' : 'note')
-          setAdded({ id, todo: asTodo })
-        }} />
+        onSaved={id => reveal(id, asTodo)} />
       <span className="sr-only" role="status">
         {added && <span key={added.id}>{added.todo ? '已添加待办' : '已添加灵感'}</span>}
       </span>
@@ -110,7 +121,7 @@ export default function App({ adapter = syncAdapter }: { adapter?: SyncAdapter |
   return (
     <main className="mx-auto flex h-[100dvh] max-w-[680px] flex-col overflow-y-auto pb-[env(safe-area-inset-bottom)]">
       <AuthGate adapter={adapter}>
-        {(session, userId, email) => <Workspace email={email} key={userId} adapter={session} userId={userId} />}
+        {(session, userId, share, email) => <Workspace share={share} email={email} key={userId} adapter={session} userId={userId} />}
       </AuthGate>
     </main>
   )

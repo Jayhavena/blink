@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowRight, KeyRound, LoaderCircle, Mail, Zap } from 'lucide-react'
+import { useAndroidShare, type PendingShare } from './ShareDialog'
 import type { SyncAdapter } from '../sync/types'
 
 type Login = Pick<SyncAdapter, 'sendMagicCode' | 'verifyMagicCode'>
@@ -129,12 +130,13 @@ function LoginFrame({ children }: { children: ReactNode }) {
 
 interface GateProps {
   adapter: SyncAdapter | null
-  children: (adapter: SyncAdapter, userId: string, email?: string) => ReactNode
+  children: (adapter: SyncAdapter, userId: string, share: PendingShare | null, email?: string) => ReactNode
 }
 
 function Session({ adapter, children }: GateProps & { adapter: SyncAdapter }) {
   const auth = adapter.useAuth()
-  if (auth.status === 'signedIn') return children(adapter, auth.userId, auth.email)
+  const share = useAndroidShare(auth.status === 'signedIn' ? auth.userId : undefined)
+  if (auth.status === 'signedIn') return children(adapter, auth.userId, share, auth.email)
 
   return (
     <LoginFrame>
@@ -143,6 +145,12 @@ function Session({ adapter, children }: GateProps & { adapter: SyncAdapter }) {
         <div className="mt-6 text-center">
           <p role="alert">无法读取登录状态，请检查浏览器存储和网络。</p>
           <button className="mt-2 min-h-11 underline" onClick={() => window.location.reload()}>重试</button>
+        </div>
+      )}
+      {share && (
+        <div className="mt-5 flex items-center justify-between gap-2 rounded-xl bg-neutral-100 px-3 text-sm dark:bg-neutral-900">
+          <p role="status">登录后可确认分享内容</p>
+          <button className="min-h-11 shrink-0" onClick={share.dismiss}>取消分享</button>
         </div>
       )}
       {auth.status === 'signedOut' && <LoginForm adapter={adapter} />}
