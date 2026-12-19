@@ -97,7 +97,7 @@ export function ItemRow({ item, added, pattern, now, pending, onToggle, actions,
   }
 
   return (
-    <li ref={row} className={`item-row ${added ? 'rounded-lg bg-neutral-100 dark:bg-neutral-800' : ''} -mr-2 flex items-start ${item.isTodo ? 'py-1' : 'py-3'} ${collapsible ? 'cursor-pointer' : ''}`}
+    <li ref={row} className={`item-row ${added ? '-ml-2 rounded-lg bg-neutral-100 pl-2 dark:bg-neutral-800' : ''} -mr-2 flex items-start ${item.isTodo ? 'py-1' : 'py-3'} ${collapsible ? 'cursor-pointer' : ''}`}
       onClick={event => {
         if (!collapsible || !(event.target instanceof Element)) return
         if (event.target.closest('a, button, textarea, .row-actions') || window.getSelection()?.toString()) return
