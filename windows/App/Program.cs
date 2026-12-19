@@ -67,7 +67,9 @@ partial class Capture : Window
         Top(status);
         SetupSync(Top);
         actions.Children.Add(ActionButton("摘录",Clips));
-        actions.Children.Add(ActionButton("查看与追加",Details));
+        actions.Children.Add(ActionButton("查看与追加",()=>Details()));
+        actions.Children.Add(ActionButton("日复盘",()=>ReviewWindow(false)));
+        actions.Children.Add(ActionButton("周复盘",()=>ReviewWindow(true)));
         recent.MouseDoubleClick+=(_,_)=>Details();
         Top(search);
         search.TextChanged+=(_,_)=>Filter();

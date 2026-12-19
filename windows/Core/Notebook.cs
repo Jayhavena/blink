@@ -1,9 +1,9 @@
 using System.Text.Json;
 
-public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt=null, Clip? Excerpt=null)
+public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt=null, Clip? Excerpt=null, Review? Review=null)
 {
     public override string ToString() =>
-        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt!=null ? " · 仅本机" : "")}\n{Content}";
+        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt!=null || Review!=null ? " · 仅本机" : "")}\n{Content}";
 }
 
 public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null, Thought[]? Thoughts=null);

@@ -58,6 +58,17 @@ book.Append(original.Id,"后来想到");
 book=new(path);
 Check(book.Data.Notes[0]==original && book.Detail(original).Contains("后来想到"),"append preserves original");
 Check(book.Find("后来").Single()==original && book.Find("无匹配").Length==0,"recall thoughts");
+var today=DateOnly.FromDateTime(DateTime.Now);
+var task=book.Data.Notes.Single(n=>n.IsTodo);
+book.Complete(task);
+var links=book.Candidates(today,false).Select(c=>c.Link).ToArray();
+Check(links.Length==3 && links.Any(l=>l.ThoughtId!=null),"local day includes completion and thought");
+book.SaveReview(today,false,links,"反思","","下一步");
+var week=book.Candidates(today,true).Select(c=>c.Link).ToArray();
+Check(week.Length==4 && Notebook.StartOf(new(2026,1,4),true)==new DateOnly(2025,12,29),"week includes daily and originals");
+book.SaveReview(today,true,week,"进展","难点","优先");
+book=new(path);
+Check(book.Data.Notes[0].Review!.Links.All(l=>book.Resolve(l)!=null),"review links restart");
 class TestService : HttpMessageHandler
 {
     public int Calls;
