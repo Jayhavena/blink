@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight, Inbox, SearchX } from 'lucide-react'
-import type { FilterType, Item } from '../sync/types'
+import type { FilterType, Item, SyncAdapter, SyncStatus } from '../sync/types'
 import { searchPattern } from './ItemText'
 import { ItemRow, type RowActions } from './ItemRow'
 
@@ -23,11 +23,14 @@ export function groupItems(items: readonly Item[], filter: FilterType, query: st
 
 interface Props extends RowActions {
   items: readonly Item[]
+  cacheStatus: ReturnType<SyncAdapter['useItems']>['cacheStatus']
+  status: SyncStatus
   filter: FilterType
   query: string
+  addedId?: string
 }
 
-export function ItemSections({ items, filter, query, actions, onDeleted, onNotify }: Props) {
+export function ItemSections({ items, cacheStatus, status, addedId, filter, query, actions, onDeleted, onNotify }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [now, setNow] = useState(Date.now)
   const pattern = useMemo(() => searchPattern(query), [query])
@@ -78,7 +81,7 @@ export function ItemSections({ items, filter, query, actions, onDeleted, onNotif
     return (
       <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
         {rows.map(item => (
-          <ItemRow key={item.id} item={item} pattern={pattern} now={now} pending={pending.has(item.id)}
+          <ItemRow key={item.id} item={item} added={addedId === item.id} pattern={pattern} now={now} pending={pending.has(item.id)}
             onToggle={() => toggle(item)} actions={actions} onNotify={onNotify} onDeleted={onDeleted} />
         ))}
       </ul>
@@ -86,6 +89,12 @@ export function ItemSections({ items, filter, query, actions, onDeleted, onNotif
   }
 
   if (!todos.length && !notes.length && !completed.length) {
+    if (!items.length && (cacheStatus !== 'ready' || status !== 'synced')) {
+      const hint = cacheStatus === 'error' ? '暂时无法读取本机记录，请重试。'
+        : cacheStatus === 'loading' ? '正在读取本机记录…'
+        : status === 'offline' ? '本机暂无记录，联网后将继续同步。' : '正在同步记录…'
+      return <p role="status" className="pt-[12dvh] text-center text-sm text-neutral-500 dark:text-neutral-400">{hint}</p>
+    }
     const searching = Boolean(query.trim())
     const Icon = searching ? SearchX : Inbox
     return (

@@ -1,13 +1,26 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import { VitePWA } from 'vite-plugin-pwa'
+import { version } from './package.json'
+
+const build = new Date().toISOString()
 
 export default defineConfig({
+  define: { 'import.meta.env.VITE_BLINK_BUILD': JSON.stringify(build) },
+  build: { rollupOptions: { output: { manualChunks: { react: ['react', 'react-dom/client'] } } } },
   plugins: [
+    {
+      name: 'blink-version',
+      generateBundle() {
+        this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version, build }) })
+      },
+    },
     react(),
     VitePWA({
       strategies: 'generateSW',
       registerType: 'autoUpdate',
+      injectRegister: null,
+      workbox: { globPatterns: ['**/*.{html,js,css,json}'] },
       manifest: {
         name: 'Blink',
         short_name: 'Blink',

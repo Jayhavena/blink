@@ -21,8 +21,8 @@ export type AuthState =
   | { status: 'error'; error: Error }
 
 export interface SyncActions {
-  /** Trim on create/edit and reject empty input. Default to a note. */
-  createItem(content: string, isTodo?: boolean): Promise<void>
+  /** Trim on create/edit and reject empty input. Return the new ID only after the local write commits. */
+  createItem(content: string, isTodo?: boolean): Promise<string>
   updateContent(id: string, content: string): Promise<void>
   /** Converting to a note resets done and doneAt. */
   toggleTodo(id: string): Promise<void>
@@ -44,6 +44,7 @@ export interface SyncAdapter {
   /** Only active items of the current user. Never expose a previous session's cache. */
   useItems(): {
     items: readonly Item[]
+    cacheStatus: 'loading' | 'ready' | 'error'
     status: SyncStatus
     actions: SyncActions
   }

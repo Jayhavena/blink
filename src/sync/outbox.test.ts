@@ -22,8 +22,9 @@ function local(rows: Item[] = []) {
 it('restores offline creations, edits and completion from the persisted queue', async () => {
   const { actions, state, items } = local()
   await expect(actions.createItem('  ')).rejects.toThrow()
-  await actions.createItem('  待办  ', true)
+  const id = await actions.createItem('  待办  ', true)
   const [item] = items()
+  expect(id).toBe(item.id)
   expect(item).toMatchObject({ content: '待办', done: false, isTodo: true, pinned: false })
   await actions.updateContent(item.id, ' 编辑 ')
   await actions.toggleDone(item.id)

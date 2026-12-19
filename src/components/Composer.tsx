@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ArrowUp, LoaderCircle, SquareCheckBig } from 'lucide-react'
+import { ArrowUp, Lightbulb, LoaderCircle, SquareCheckBig } from 'lucide-react'
 import type { SyncActions } from '../sync/types'
 import { clearDraft, readDraft, writeDraft } from '../utils/draftStorage'
 
@@ -29,7 +29,7 @@ interface Props {
   createItem: SyncActions['createItem']
   asTodo: boolean
   onToggle: () => void
-  onSaved: () => void
+  onSaved: (id: string) => void
 }
 
 export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Props) {
@@ -39,6 +39,7 @@ export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Prop
   const field = useGrowingTextarea(draft)
   const disabled = saving || !draft.trim()
 
+  const Mode = asTodo ? SquareCheckBig : Lightbulb
   const sendLabel = asTodo ? '发送为待办' : '发送为灵感'
 
   async function submit() {
@@ -46,11 +47,11 @@ export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Prop
     setSaving(true)
     setError('')
     try {
-      await createItem(draft.trim(), asTodo)
+      const id = await createItem(draft.trim(), asTodo)
       // A later edit (including one in another tab) must survive a slow write.
       if (readDraft(userId) === draft && !clearDraft(userId)) setError('已保存，但无法清除本机草稿。')
       setDraft(current => current === draft ? '' : current)
-      onSaved()
+      onSaved(id)
     } catch {
       setError('保存失败，请重试。')
     } finally {
@@ -80,15 +81,22 @@ export function Composer({ userId, createItem, asTodo, onToggle, onSaved }: Prop
             if (!event.repeat) void submit()
           }}
         />
-        <button type="button" aria-label="存为待办" aria-pressed={asTodo}
+        <button type="button" aria-label={asTodo ? '当前为待办，切换为灵感' : '当前为灵感，切换为待办'}
           title={asTodo ? '切换为灵感' : '切换为待办'} disabled={saving}
-          className="icon-button aria-pressed:bg-neutral-200 aria-pressed:text-black dark:aria-pressed:bg-neutral-700 dark:aria-pressed:text-white"
+          className={`flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-xs ${asTodo
+            ? 'bg-neutral-200 font-medium text-black dark:bg-neutral-700 dark:text-white'
+            : 'text-neutral-600 dark:text-neutral-400'}`}
           onMouseDown={event => event.preventDefault()} onClick={onToggle}>
-          <SquareCheckBig size={20} />
+          <Mode size={17} aria-hidden="true" />{asTodo ? '待办' : '灵感'}
         </button>
         <button type="button" aria-label={sendLabel} title={sendLabel + ' (Ctrl / ⌘ + Enter)'}
           className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#111] text-white disabled:opacity-40 dark:bg-[#ededed] dark:text-[#111]"
-          disabled={disabled} onClick={submit}>
+          disabled={disabled} onMouseDown={event => event.preventDefault()}
+          onClick={() => {
+            // Focus during the user gesture, before the asynchronous local write.
+            field.current?.focus({ preventScroll: true })
+            void submit()
+          }}>
           {saving ? <LoaderCircle className="motion-safe:animate-spin" size={20} /> : <ArrowUp size={22} />}
         </button>
       </div>

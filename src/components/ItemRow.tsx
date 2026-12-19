@@ -16,6 +16,7 @@ interface Props extends RowActions {
   item: Item
   pattern: RegExp | null
   now: number
+  added: boolean
   pending: boolean
   onToggle: () => void
 }
@@ -43,7 +44,7 @@ function Editor({ initial, finish }: { initial: string; finish: (value: string) 
   )
 }
 
-export function ItemRow({ item, pattern, now, pending, onToggle, actions, onDeleted, onNotify }: Props) {
+export function ItemRow({ item, added, pattern, now, pending, onToggle, actions, onDeleted, onNotify }: Props) {
   const [editing, setEditing] = useState(false)
   const text = useRef<HTMLDivElement>(null)
   const [isLong, setLong] = useState(false)
@@ -64,6 +65,11 @@ export function ItemRow({ item, pattern, now, pending, onToggle, actions, onDele
     observer.observe(node)
     return () => observer.disconnect()
   }, [editing, item.isTodo, item.content])
+
+  const row = useRef<HTMLLIElement>(null)
+  useLayoutEffect(() => {
+    if (added) row.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }, [added])
 
   const done = item.isTodo && (pending || item.done)
   const Check = done ? SquareCheck : Square
@@ -91,7 +97,7 @@ export function ItemRow({ item, pattern, now, pending, onToggle, actions, onDele
   }
 
   return (
-    <li className={`item-row -mr-2 flex items-start ${item.isTodo ? 'py-1' : 'py-3'} ${collapsible ? 'cursor-pointer' : ''}`}
+    <li ref={row} className={`item-row ${added ? '-ml-2 rounded-lg bg-neutral-100 pl-2 dark:bg-neutral-800' : ''} -mr-2 flex items-start ${item.isTodo ? 'py-1' : 'py-3'} ${collapsible ? 'cursor-pointer' : ''}`}
       onClick={event => {
         if (!collapsible || !(event.target instanceof Element)) return
         if (event.target.closest('a, button, textarea, .row-actions') || window.getSelection()?.toString()) return
@@ -140,7 +146,9 @@ export function ItemRow({ item, pattern, now, pending, onToggle, actions, onDele
         </div>
         <div className="row-time flex items-center gap-2 pb-2 text-xs text-neutral-500 sm:col-start-2 sm:row-start-1 sm:ml-3 sm:h-11 sm:pb-0 dark:text-neutral-400">
           {item.pinned && <Pin size={13} fill="currentColor" aria-label="已置顶" />}
-          <time dateTime={new Date(item.createdAt).toISOString()}>{formatTime(item.createdAt, now)}</time>
+          {added ? <span>已添加</span> : (
+            <time dateTime={new Date(item.createdAt).toISOString()}>{formatTime(item.createdAt, now)}</time>
+          )}
         </div>
         <div className="row-actions col-start-2 row-start-1 ml-1 flex items-center sm:col-start-3">
           <button type="button" aria-label="复制" title="复制" className="quick-action icon-button w-9" onClick={copy}>
