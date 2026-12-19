@@ -17,7 +17,7 @@ export type Row = Item & { revision: number }
 
 // Remote rows are authoritative. Replay local intent over them until the server
 // acknowledges it AND we have fetched the corresponding delta.
-export function visibleItems(state: Snapshot, ownerId: string) {
+export function projectItems(state: Snapshot, ownerId: string) {
   const rows = new Map(state.rows.filter(row => row.ownerId === ownerId).map(row => [row.id, row]))
   for (const { ids, patch } of state.queue) {
     for (const id of ids) {
@@ -34,7 +34,13 @@ export function visibleItems(state: Snapshot, ownerId: string) {
       }
     }
   }
-  return [...rows.values()].filter(item => item.deletedAt == null)
+  const items: Item[] = []
+  const deletedItems: Item[] = []
+  for (const item of rows.values()) {
+    if (item.deletedAt == null) items.push(item)
+    else deletedItems.push(item)
+  }
+  return { items, deletedItems }
 }
 
 export function reconcile(state: Snapshot, changes: Row[], acknowledged: Set<string>) {

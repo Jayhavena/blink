@@ -2,7 +2,7 @@ import { missingItems, parseBackup } from './backup'
 import type { Item, SyncActions } from './types'
 import type { Change, Patch } from './outbox'
 
-export type Enqueue = (plan: (items: Item[]) => Change | Change[] | null) => Promise<void>
+export type Enqueue = (plan: (items: Item[], deletedItems: Item[]) => Change | Change[] | null) => Promise<void>
 
 function trimmed(content: string) {
   if (!content.trim()) throw new Error('内容不能为空')
@@ -72,7 +72,10 @@ export function itemActions(enqueue: Enqueue, owner: string): SyncActions {
       })
       return ids
     },
-    restoreItems: ids => enqueue(() =>
-      change([...new Set(ids)], { deletedAt: null, updatedAt: Date.now() })),
+    restoreItems: ids => enqueue((_, deletedItems) => {
+      const requested = new Set(ids)
+      const found = deletedItems.filter(row => requested.has(row.id)).map(row => row.id)
+      return change(found, { deletedAt: null, updatedAt: Date.now() })
+    }),
   }
 }

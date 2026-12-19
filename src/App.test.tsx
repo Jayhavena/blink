@@ -47,7 +47,7 @@ it('never mounts private content or reveals raw authentication errors during rec
 it('shows sync status and capture controls only after authentication', () => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
-    items: [], cacheStatus: 'ready', status: 'offline',
+    items: [], deletedItems: [], cacheStatus: 'ready', status: 'offline',
     actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
@@ -67,7 +67,7 @@ it.each([
 ] as const)('distinguishes %s cache and %s network on startup', (cacheStatus, status, message) => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
-    items: [], cacheStatus, status,
+    items: [], deletedItems: [], cacheStatus, status,
     actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
@@ -78,7 +78,7 @@ it.each([
 it('presents filters as one native radio group and names the capture mode and action', () => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
-    items: [], cacheStatus: 'ready', status: 'synced',
+    items: [], deletedItems: [], cacheStatus: 'ready', status: 'synced',
     actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)

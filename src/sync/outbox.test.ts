@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { itemActions } from './itemActions'
-import { reconcile, visibleItems, type Snapshot } from './outbox'
+import { reconcile, projectItems, type Snapshot } from './outbox'
 import type { Item } from './types'
 
 const note: Item = {
@@ -11,9 +11,10 @@ const done = { ...note, id: 'done', isTodo: true, done: true, doneAt: 2 }
 
 function local(rows: Item[] = []) {
   const state: Snapshot = { rows, revision: 0, queue: [] }
-  const items = () => visibleItems(state, 'a')
+  const items = () => projectItems(state, 'a').items
   const actions = itemActions(async plan => {
-    const change = plan(items())
+    const view = projectItems(state, 'a')
+    const change = plan(view.items, view.deletedItems)
     if (Array.isArray(change)) state.queue.push(...change)
     else if (change) state.queue.push(change)
   }, 'a')
@@ -29,7 +30,7 @@ it('restores offline creations, edits and completion from the persisted queue', 
   expect(item).toMatchObject({ content: '待办', done: false, isTodo: true, pinned: false })
   await actions.updateContent(item.id, ' 编辑 ')
   await actions.toggleDone(item.id)
-  expect(visibleItems(structuredClone(state), 'a')[0]).toMatchObject({
+  expect(projectItems(structuredClone(state), 'a').items[0]).toMatchObject({
     content: '编辑', done: true, doneAt: items()[0].updatedAt,
   })
   await actions.toggleTodo(item.id)
@@ -122,4 +123,29 @@ it('fails the entire import before writing any mixed-owner or invalid backup', a
     await expect(actions.importBackup(text)).rejects.toThrow()
   }
   expect(state.queue).toHaveLength(0)
+})
+
+it('keeps tombstones private and restores only currently deleted records, even offline', async () => {
+  const archived = { ...done, pinned: true, deletedAt: 0 }
+  const { state, actions } = local([note, archived, { ...archived, ownerId: 'b', id: 'other' }])
+  const view = () => projectItems(structuredClone(state), 'a')
+  expect(view()).toEqual({ items: [note], deletedItems: [archived] })
+  await actions.restoreItems(['other', 'note', 'done', 'done'])
+  expect(state.queue[0].ids).toEqual(['done'])
+  expect(view().deletedItems).toEqual([])
+  expect(view().items[1]).toMatchObject({ ...archived, updatedAt: expect.any(Number), deletedAt: null })
+  await actions.restoreItems(['done'])
+  expect(state.queue).toHaveLength(1)
+  await actions.softDelete('note')
+  expect(view().deletedItems.map(item => item.id)).toEqual(['note'])
+  await actions.restoreItems(['note'])
+  expect(view().items.map(row => row.id)).toEqual(['note', 'done'])
+})
+
+it('moves a remote batch into recently deleted and back by revision without duplicates', () => {
+  const { state } = local([note, done])
+  reconcile(state, [{ ...note, deletedAt: 20, revision: 2 }, { ...done, deletedAt: 20, revision: 3 }], new Set())
+  expect(projectItems(state, 'a').deletedItems).toHaveLength(2)
+  reconcile(state, [{ ...done, revision: 4 }, { ...done, revision: 4 }], new Set())
+  expect(projectItems(state, 'a')).toEqual({ items: [done], deletedItems: [{ ...note, deletedAt: 20 }] })
 })
