@@ -73,6 +73,7 @@ partial class Capture : Window
         Top(status);
         SetupSync(Top);
         actions.Children.Add(ActionButton("摘录", Clips));
+        actions.Children.Add(ActionButton("置顶参考", Pin));
         actions.Children.Add(ActionButton("查看与追加", () => Details()));
         actions.Children.Add(ActionButton("日复盘", () => ReviewWindow(false)));
         actions.Children.Add(ActionButton("周复盘", () => ReviewWindow(true)));
@@ -179,6 +180,7 @@ partial class Capture : Window
 
     void Filter()
     {
+        CheckReference();
         var selected = recent.SelectedItem as Note;
         recent.ItemsSource = book.Find(search.Text);
         recent.SelectedItem = selected;

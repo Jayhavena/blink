@@ -73,6 +73,7 @@ partial class Capture
                 var result = await login.Verify(email.Text.Trim(), code.Password);
                 if (!dialog.IsVisible || !Persist()) return;
                 var next = new Notebook(Path.Combine(root, result.Owner + ".json"), result.Owner);
+                card?.Close();
                 book = next;
                 search.IsUndoEnabled = false; search.Clear(); search.IsUndoEnabled = true;
                 session = result;
@@ -90,6 +91,7 @@ partial class Capture
 
     void SignOut()
     {
+        card?.Close();
         active?.Cancel();
         active = null;
         session = null;
@@ -122,6 +124,7 @@ partial class Capture
             if (active == current)
             {
                 // Let an open editor finish locally before hiding its account.
+                card?.Close();
                 current.Cancel();
                 session = null;
                 void Expire()

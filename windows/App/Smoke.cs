@@ -72,6 +72,17 @@ partial class Capture
         if (window.recent.Items.Count != 0) throw new Exception("filter");
         window.search.Text = "中文";
         if (window.recent.SelectedIndex != 0) throw new Exception("select");
+        var focused = System.Windows.Input.Keyboard.FocusedElement;
+        Click("置顶参考");
+        if (window.card is not { IsVisible: true, IsActive: false, Topmost: true } ||
+            window.pinned?.Content != "输入中文" || focused != System.Windows.Input.Keyboard.FocusedElement)
+            throw new Exception("reference stole focus");
+        window.Collapse();
+        Pump();
+        if (!window.card.IsVisible) throw new Exception("reference collapsed");
+        window.Open();
+        window.SignOut();
+        if (window.card != null) throw new Exception("reference survived signout");
         window.quitting = true;
         window.Close();
     }
