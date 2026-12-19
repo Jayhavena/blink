@@ -22,6 +22,14 @@ function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: s
     const timer = window.setTimeout(() => setAdded(null), 1600)
     return () => window.clearTimeout(timer)
   }, [added])
+  // A restore here or on a second device also invalidates the corresponding undo.
+  useEffect(() => {
+    setNotices(current => {
+      if (!current.some(notice => notice.ids)) return current
+      const deleted = new Set(view.deletedItems.map(item => item.id))
+      return current.filter(notice => !notice.ids || notice.ids.some(id => deleted.has(id)))
+    })
+  }, [view.deletedItems])
   const nextId = useRef(0)
   const list = useRef<HTMLDivElement>(null)
   const dismiss = useCallback((id: number) => {

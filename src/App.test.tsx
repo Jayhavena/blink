@@ -87,3 +87,18 @@ it('presents filters as one native radio group and names the capture mode and ac
   expect(html.match(/<input[^>]*checked=""/g)).toHaveLength(1)
   expect(html).toContain('当前为灵感，切换为待办')
 })
+
+it('does not expose recently deleted text or counts in the normal workspace', () => {
+  const adapter = session({ status: 'signedIn', userId: 'a' })
+  adapter.useItems = () => ({
+    items: [], cacheStatus: 'ready', status: 'synced',
+    deletedItems: [{
+      id: 'deleted', content: '只在最近删除中显示', ownerId: 'a', createdAt: 1, updatedAt: 2,
+      deletedAt: 2, isTodo: false, done: false, pinned: false, doneAt: null,
+    }],
+    actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
+  })
+  const html = renderToStaticMarkup(<App adapter={adapter} />)
+  expect(html).not.toContain('只在最近删除中显示')
+  expect(html).toContain('写下第一条灵感或待办')
+})
