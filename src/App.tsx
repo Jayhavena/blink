@@ -6,13 +6,14 @@ import { TopBar } from './components/TopBar'
 import { UndoToast, type Notice } from './components/UndoToast'
 import { syncAdapter } from './sync/syncAdapter'
 import type { FilterType, SyncAdapter } from './sync/types'
+import { localDraft } from './utils/draftRecovery'
 import { downloadItems } from './utils/exportData'
 
 function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: string; email?: string }) {
   const view = adapter.useItems()
   const { items, cacheStatus, status, actions } = view
   const [filter, setFilter] = useState<FilterType>('all')
-  const [asTodo, setAsTodo] = useState(false)
+  const [asTodo, setAsTodo] = useState(() => localDraft(userId).todo)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<Notice[]>([])
   const [added, setAdded] = useState<{ id: string; todo: boolean } | null>(null)
@@ -69,7 +70,7 @@ function Workspace({ adapter, userId, email }: { adapter: SyncAdapter; userId: s
         onSignOut={signOut}
       />
       <Composer userId={userId} createItem={actions.createItem} asTodo={asTodo}
-        onToggle={() => setAsTodo(value => !value)}
+        onRestoreMode={setAsTodo} onToggle={() => setAsTodo(value => !value)}
         onSaved={id => {
           setQuery('')
           if (filter !== 'all') setFilter(asTodo ? 'todo' : 'note')
