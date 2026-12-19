@@ -51,7 +51,7 @@ partial class Capture : Window
 
     Capture()
     {
-        Title="Blink"; Width=470; Height=610; MinWidth=360; MinHeight=420; FontSize=15;
+        Title="Blink"; Width=470; Height=610; MinWidth=360; MinHeight=550; FontSize=15;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         var panel = new DockPanel { Margin=new(16) };
         Content=panel;
@@ -71,9 +71,16 @@ partial class Capture : Window
         actions.Children.Add(ActionButton("日复盘",()=>ReviewWindow(false)));
         actions.Children.Add(ActionButton("周复盘",()=>ReviewWindow(true)));
         recent.MouseDoubleClick+=(_,_)=>Details();
+        Top(new TextBlock { Text="搜索本地记录   Ctrl+F     ↑ ↓ 选择",Margin=new(0,6,0,4) });
         Top(search);
         search.TextChanged+=(_,_)=>Filter();
         Top(ActionButton("复制原文  Ctrl+Shift+C", Copy));
+        ScrollViewer.SetHorizontalScrollBarVisibility(recent,ScrollBarVisibility.Disabled);
+        var text=new FrameworkElementFactory(typeof(TextBlock));
+        text.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding { StringFormat="{0}" });
+        text.SetValue(TextBlock.TextWrappingProperty,TextWrapping.Wrap);
+        text.SetValue(TextBlock.MarginProperty,new Thickness(3,5,3,5));
+        recent.ItemTemplate=new DataTemplate { VisualTree=text };
         panel.Children.Add(recent);
         Restore();
         editor.TextChanged += (_,_) => Persist();
@@ -83,7 +90,8 @@ partial class Capture : Window
         AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_,_) => composing=false), true);
         PreviewKeyDown += (_,e) =>
         {
-            if (composing || e.Key==Key.ImeProcessed || e.IsRepeat) return;
+            if (composing || e.Key==Key.ImeProcessed) return;
+            if (e.IsRepeat && e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control) { e.Handled=true; return; }
             if (e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control)
             { e.Handled=true; search.Focus(); search.SelectAll(); }
             if (e.Key==Key.C && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift))
@@ -103,6 +111,7 @@ partial class Capture : Window
         tray.ContextMenuStrip!.Items.Add("速记", null, (_,_) => Open());
         tray.ContextMenuStrip.Items.Add("退出", null, (_,_) =>
         {
+            if (OwnedWindows.Count>0) { Open(); return; }
             if (!Persist()) { Open(); return; }
             quitting=true;
             Application.Current.Shutdown();
@@ -125,6 +134,7 @@ partial class Capture : Window
     {
         Show();
         WindowState=WindowState.Normal;
+        if (OwnedWindows.Count>0) { OwnedWindows[0].Activate(); return; }
         if (Activate()) editor.Focus();
         else tray.ShowBalloonTip(2000,"Blink","请点击任务栏中的 Blink 开始输入",Forms.ToolTipIcon.Info);
     }

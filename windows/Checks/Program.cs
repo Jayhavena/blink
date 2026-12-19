@@ -21,6 +21,10 @@ File.WriteAllText(path+".new","partial");
 book = new(path);
 Check(!book.Save() && book.Data.Notes.Single().Content=="选择\n原文","restart after commit");
 
+var snapshot=File.ReadAllBytes(path);
+book.Edit("下一条",false);
+Check(File.ReadAllBytes(path).SequenceEqual(snapshot) && new Notebook(path).Data.Draft=="下一条","independent draft recovery");
+book.Edit("",false);
 var service=new TestService();
 using var http=new HttpClient(service){ BaseAddress=new("http://localhost/") };
 var login=new Login(http);

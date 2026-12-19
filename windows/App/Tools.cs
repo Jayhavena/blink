@@ -69,7 +69,7 @@ partial class Capture
         panel.Children.Add(info);
         window.Closing+=(_,e)=>
         {
-            if (quote.Text.Length+comment.Text.Length>0)
+            if (target==book && quote.Text.Length+comment.Text.Length>0)
                 e.Cancel=MessageBox.Show(window,"放弃未保存的摘录？","Blink",MessageBoxButton.YesNo)!=MessageBoxResult.Yes;
         };
         window.ShowDialog();

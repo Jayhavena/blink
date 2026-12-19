@@ -10,7 +10,7 @@ using System.Windows.Threading;
 
 partial class Capture
 {
-    readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false })
+    readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false, UseProxy=false })
         { BaseAddress=new Uri("http://127.0.0.1:54321/"), Timeout=TimeSpan.FromSeconds(12) };
     readonly Button account=new() { Content="登录隔离测试账号", Padding=new(5) };
     Session? session;
@@ -99,7 +99,7 @@ partial class Capture
 
     async Task Refresh()
     {
-        if (syncing || session==null || active==null) return;
+        if (syncing || session==null || active==null || OwnedWindows.Count>0) return;
         syncing=true;
         var current=active;
         var target=book;
@@ -112,7 +112,24 @@ partial class Capture
         }
         catch (HttpRequestException e) when (e.StatusCode==HttpStatusCode.Unauthorized)
         {
-            if (active==current) { SignOut(); if (book==local) status.Text="授权过期 · 仅本机，重新登录继续同步"; }
+            if (active==current)
+            {
+                // Let an open editor finish locally before hiding its account.
+                current.Cancel();
+                session=null;
+                void Expire()
+                {
+                    if (active!=current) return;
+                    if (OwnedWindows.Count>0)
+                    {
+                        OwnedWindows[0].Closed+=(_,_)=>Dispatcher.InvokeAsync(Expire);
+                        return;
+                    }
+                    SignOut();
+                    if (book==local) status.Text="授权过期 · 仅本机，重新登录继续同步";
+                }
+                Expire();
+            }
         }
         catch { if (active==current) status.Text="未同步，保留账号数据，稍后重试"; }
         finally { syncing=false; }

@@ -6,45 +6,58 @@ public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? D
         $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt!=null || Review!=null ? " · 仅本机" : "")}\n{Content}";
 }
 
-public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null, Thought[]? Thoughts=null);
+public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null, Thought[]? Thoughts=null, Guid DraftVersion=default);
+record DraftFile(Guid Version,string Text,bool Todo);
 
 public partial class Notebook(string path, Guid? owner=null)
 {
     public State Data { get; private set; } = Load(path);
 
+    static T? Read<T>(string file) where T:class
+    {
+        try { return JsonSerializer.Deserialize<T>(File.ReadAllBytes(file)) ?? throw new InvalidDataException(); }
+        catch (FileNotFoundException) { return null; }
+    }
+
     static State Load(string path)
     {
-        try
+        var state=Read<State>(path) ?? new("",false,[]);
+        if (state.Draft is null || state.Notes is null) throw new InvalidDataException();
+        var draft=Read<DraftFile>(path+".draft");
+        return draft!=null && draft.Version==state.DraftVersion
+            ? state with { Draft=draft.Text, Todo=draft.Todo } : state;
+    }
+
+    static void Write<T>(string destination,T value)
+    {
+        var temp=destination+".new";
+        using (var file=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
         {
-            var data = JsonSerializer.Deserialize<State>(File.ReadAllBytes(path));
-            return data is { Draft: not null, Notes: not null } ? data : throw new InvalidDataException();
+            JsonSerializer.Serialize(file,value);
+            file.Flush(true);
         }
-        catch (FileNotFoundException) { return new("", false, []); }
+        File.Move(temp,destination,true);
     }
 
     void Commit(State next)
     {
-        var temp = path + ".new";
-        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            JsonSerializer.Serialize(file, next);
-            file.Flush(true);
-        }
-        File.Move(temp, path, true);
-        Data = next;
+        Write(path,next);
+        Data=next;
     }
 
     public void Edit(string text, bool todo)
     {
-        var next = Data with { Draft = text, Todo = todo };
-        if (next != Data) Commit(next);
+        var next=Data with { Draft=text, Todo=todo };
+        if (next==Data) return;
+        Write(path+".draft",new DraftFile(Data.DraftVersion,text,todo));
+        Data=next;
     }
 
     public bool Save()
     {
         if (string.IsNullOrWhiteSpace(Data.Draft)) return false;
         var note = new Note(Guid.NewGuid(), Data.Draft.Trim(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Data.Todo);
-        Commit(Data with { Draft="", Todo=false, Notes=[note, ..Data.Notes], Queue=Enqueue(note.Id,new { content=note.Content, isTodo=note.IsTodo, createdAt=note.CreatedAt, updatedAt=note.CreatedAt }) });
+        Commit(Data with { Draft="", DraftVersion=Guid.NewGuid(), Todo=false, Notes=[note, ..Data.Notes], Queue=Enqueue(note.Id,new { content=note.Content, isTodo=note.IsTodo, createdAt=note.CreatedAt, updatedAt=note.CreatedAt }) });
         return true;
     }
 }
