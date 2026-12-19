@@ -69,6 +69,8 @@ Check(week.Length==4 && Notebook.StartOf(new(2026,1,4),true)==new DateOnly(2025,
 book.SaveReview(today,true,week,"进展","难点","优先");
 book=new(path);
 Check(book.Data.Notes[0].Review!.Links.All(l=>book.Resolve(l)!=null),"review links restart");
+if (Environment.GetEnvironmentVariable("BLINK_CHECK_PORT") is string port) await Database.Run(port,dir.FullName);
+dir.Delete(true);
 class TestService : HttpMessageHandler
 {
     public int Calls;
