@@ -1,14 +1,14 @@
 using System.Text.Json;
 
-public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo)
+public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt=null)
 {
     public override string ToString() =>
-        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(IsTodo ? "待办" : "灵感")}\n{Content}";
+        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}\n{Content}";
 }
 
-public record State(string Draft, bool Todo, Note[] Notes);
+public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null);
 
-public class Notebook(string path)
+public partial class Notebook(string path, Guid? owner=null)
 {
     public State Data { get; private set; } = Load(path);
 
@@ -44,7 +44,7 @@ public class Notebook(string path)
     {
         if (string.IsNullOrWhiteSpace(Data.Draft)) return false;
         var note = new Note(Guid.NewGuid(), Data.Draft.Trim(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Data.Todo);
-        Commit(new("", false, [note, ..Data.Notes]));
+        Commit(Data with { Draft="", Todo=false, Notes=[note, ..Data.Notes], Queue=Enqueue(note.Id,new { content=note.Content, isTodo=note.IsTodo, createdAt=note.CreatedAt, updatedAt=note.CreatedAt }) });
         return true;
     }
 }

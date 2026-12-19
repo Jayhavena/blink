@@ -64,6 +64,7 @@ partial class Capture : Window
         actions.Children.Add(ActionButton("收起  Esc", Collapse));
         Top(actions);
         Top(status);
+        SetupSync(Top);
         Top(ActionButton("复制所选记录", Copy));
         panel.Children.Add(recent);
         Restore();
@@ -115,12 +116,14 @@ partial class Capture : Window
     void Restore()
     {
         loading=true;
+        editor.IsUndoEnabled=false;
         editor.Text=book.Data.Draft;
+        editor.IsUndoEnabled=true;
         editor.CaretIndex=editor.Text.Length;
         todo.IsChecked=book.Data.Todo;
         loading=false;
         recent.ItemsSource=book.Data.Notes;
-        status.Text="近期记录 · 仅本机";
+        status.Text=book.Owner==null ? "近期记录 · 仅本机" : $"账号 {book.Owner} · 待同步 {book.PendingWrites.Length}";
     }
 
     bool Persist()
@@ -137,6 +140,7 @@ partial class Capture : Window
         catch { status.Text="保存失败，草稿已保留"; return; }
         Restore();
         editor.Focus();
+        _ = Refresh();
     }
 
     void Copy()

@@ -20,3 +20,66 @@ Check(book.Save() && !book.Save(),"double submit");
 File.WriteAllText(path+".new","partial");
 book = new(path);
 Check(!book.Save() && book.Data.Notes.Single().Content=="选择\n原文","restart after commit");
+
+var service=new TestService();
+using var http=new HttpClient(service){ BaseAddress=new("http://localhost/") };
+var login=new Login(http);
+await login.Request("test@example.invalid");
+var user=await login.Verify("test@example.invalid","123456");
+var userPath=Path.Combine(dir.FullName,user.Owner+".json");
+var owned=new Notebook(userPath,user.Owner);
+owned.Edit("同步",true);
+owned.Save();
+var pending=owned.PendingWrites.Single();
+Check(book.PendingWrites.Length==0 && owned.Data.Notes.Length==1,"local isolation");
+try { await owned.Sync(http,user with { Owner=Guid.NewGuid() },default); throw new Exception(); }
+catch (InvalidOperationException) {}
+Check(service.Calls==0,"wrong owner blocked");
+foreach (string mode in new[]{"lost","wrong","401","cancel"})
+{
+    service.Mode=mode;
+    try { await owned.Sync(http,user,service.Cancel.Token); throw new Exception(); }
+    catch (HttpRequestException e) when (mode=="lost" || mode=="401" && e.StatusCode==System.Net.HttpStatusCode.Unauthorized) {}
+    catch (InvalidDataException) when (mode=="wrong") {}
+    catch (OperationCanceledException) when (mode=="cancel") {}
+    owned=new(userPath,user.Owner);
+    var retry=owned.PendingWrites.Single();
+    Check(retry.Request==pending.Request && retry.Item==pending.Item,mode+" retains IDs");
+}
+service.Mode="ok";
+await owned.Sync(http,user,default);
+Check(owned.PendingWrites.Length==0 && service.Applied.Count==1 && owned.Data.Notes.Length==2,"receipt replay and pull");
+
+class TestService : HttpMessageHandler
+{
+    public int Calls;
+    public string Mode="";
+    public Guid Owner=Guid.NewGuid();
+    public HashSet<(Guid,Guid)> Applied=new();
+    public CancellationTokenSource Cancel=new();
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+    {
+        HttpResponseMessage Json(object value)=>new(){ Content=System.Net.Http.Json.JsonContent.Create(value) };
+        var uri=request.RequestUri!;
+        if(uri.AbsolutePath.EndsWith("/otp")) return Json(new{});
+        if(uri.AbsolutePath.EndsWith("/verify")) return Json(new{user=new{id=Owner},access_token="fake"});
+        Calls++;
+        if(request.Headers.Authorization?.Parameter!="fake") throw new Exception();
+        if(Mode=="401") return new(System.Net.HttpStatusCode.Unauthorized);
+        if(uri.AbsolutePath.EndsWith("/blink_apply"))
+        {
+            var p=System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(await request.Content!.ReadAsStringAsync());
+            if(p.GetProperty("p_owner").GetGuid()!=Owner) throw new Exception();
+            Applied.Add((p.GetProperty("p_request").GetGuid(),p.GetProperty("p_ids")[0].GetGuid()));
+            if(Mode=="lost") throw new HttpRequestException();
+            return new(System.Net.HttpStatusCode.NoContent);
+        }
+        if(uri.AbsolutePath.EndsWith("/blink_receipts"))
+        {
+            if(Mode=="cancel") Cancel.Cancel();
+            return Json(new[]{new{owner_id=Mode=="wrong"? Guid.NewGuid():Owner,request_id=Applied.Single().Item1}});
+        }
+        if(!uri.Query.Contains("revision=gt.0")) return Json(Array.Empty<object>());
+        return Json(new[]{new{ownerId=Owner,id=Guid.NewGuid(),content="远端",createdAt=100,revision=1}});
+    }
+}
