@@ -63,7 +63,7 @@ partial class Capture
             quote.Clear();
             comment.Clear();
             quote.Focus();
-            recent.ItemsSource=book.Data.Notes;
+            Filter();
         }));
         panel.Children.Add(info);
         window.Closing+=(_,e)=>

@@ -72,6 +72,7 @@ public partial class Notebook
         var thought=new Thought(Guid.NewGuid(),id,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),text.Trim());
         Commit(Data with { Thoughts=[..Thoughts,thought] });
     }
+    public Note[] Find(string query) => Data.Notes.Where(n=>string.IsNullOrWhiteSpace(query) || Detail(n).Contains(query.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();
     public string Detail(Note note) => note + string.Concat(Thoughts.Where(t=>t.Parent==note.Id)
         .Select(t=>$"\n\n想法 · {DateTimeOffset.FromUnixTimeMilliseconds(t.At).LocalDateTime:g}\n{t.Body}"));
 }

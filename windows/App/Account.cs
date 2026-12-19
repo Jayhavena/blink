@@ -67,6 +67,7 @@ partial class Capture
                 if (!dialog.IsVisible || !Persist()) return;
                 var next=new Notebook(Path.Combine(root,result.Owner+".json"),result.Owner);
                 book=next;
+                search.IsUndoEnabled=false; search.Clear(); search.IsUndoEnabled=true;
                 session=result;
                 active=new();
                 account.Content="退出账号";
@@ -91,6 +92,7 @@ partial class Capture
             return;
         }
         book=local;
+        search.IsUndoEnabled=false; search.Clear(); search.IsUndoEnabled=true;
         account.Content="登录隔离测试账号";
         Restore();
     }
@@ -105,7 +107,7 @@ partial class Capture
         {
             await target.Sync(http,session,current.Token);
             if (active!=current) return;
-            recent.ItemsSource=book.Data.Notes;
+            Filter();
             status.Text=$"账号 {book.Owner} · 待同步 {book.PendingWrites.Length}";
         }
         catch (HttpRequestException e) when (e.StatusCode==HttpStatusCode.Unauthorized)

@@ -37,6 +37,7 @@ partial class Capture : Window
     readonly TextBox editor = new() { AcceptsReturn=true, TextWrapping=TextWrapping.Wrap, Height=115, Padding=new(8), VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
     readonly CheckBox todo = new() { Content="待办", VerticalAlignment=VerticalAlignment.Center };
     readonly TextBlock status = new() { TextWrapping=TextWrapping.Wrap, Margin=new(0,8,0,8) };
+    readonly TextBox search=new() { Padding=new(5), ToolTip="Ctrl+F 搜索，方向键选择，Ctrl+Shift+C 复制原文" };
     readonly ListBox recent = new();
     readonly Forms.NotifyIcon tray = new() { Icon=System.Drawing.SystemIcons.Application, Text="Blink", ContextMenuStrip=new() };
     bool composing, loading, quitting;
@@ -68,7 +69,9 @@ partial class Capture : Window
         actions.Children.Add(ActionButton("摘录",Clips));
         actions.Children.Add(ActionButton("查看与追加",Details));
         recent.MouseDoubleClick+=(_,_)=>Details();
-        Top(ActionButton("复制所选记录", Copy));
+        Top(search);
+        search.TextChanged+=(_,_)=>Filter();
+        Top(ActionButton("复制原文  Ctrl+Shift+C", Copy));
         panel.Children.Add(recent);
         Restore();
         editor.TextChanged += (_,_) => Persist();
@@ -79,6 +82,16 @@ partial class Capture : Window
         PreviewKeyDown += (_,e) =>
         {
             if (composing || e.Key==Key.ImeProcessed || e.IsRepeat) return;
+            if (e.Key==Key.F && Keyboard.Modifiers==ModifierKeys.Control)
+            { e.Handled=true; search.Focus(); search.SelectAll(); }
+            if (e.Key==Key.C && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift))
+            { e.Handled=true; Copy(); }
+            if (search.IsKeyboardFocused && e.Key is Key.Down or Key.Up && recent.Items.Count>0)
+            {
+                e.Handled=true;
+                recent.SelectedIndex=Math.Clamp(recent.SelectedIndex+(e.Key==Key.Down?1:-1),0,recent.Items.Count-1);
+                recent.ScrollIntoView(recent.SelectedItem);
+            }
             if (e.Key==Key.Escape) { e.Handled=true; Collapse(); }
             if (editor.IsKeyboardFocused && e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control)
             { e.Handled=true; Save(); }
@@ -125,7 +138,7 @@ partial class Capture : Window
         editor.CaretIndex=editor.Text.Length;
         todo.IsChecked=book.Data.Todo;
         loading=false;
-        recent.ItemsSource=book.Data.Notes;
+        Filter();
         status.Text=book.Owner==null ? "近期记录 · 仅本机" : $"账号 {book.Owner} · 待同步 {book.PendingWrites.Length}";
     }
 
@@ -144,6 +157,14 @@ partial class Capture : Window
         Restore();
         editor.Focus();
         _ = Refresh();
+    }
+
+    void Filter()
+    {
+        var selected=recent.SelectedItem as Note;
+        recent.ItemsSource=book.Find(search.Text);
+        recent.SelectedItem=selected;
+        if (recent.SelectedIndex<0 && recent.Items.Count>0) recent.SelectedIndex=0;
     }
 
     void Copy()

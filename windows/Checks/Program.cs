@@ -57,6 +57,7 @@ var original=book.Data.Notes[0];
 book.Append(original.Id,"后来想到");
 book=new(path);
 Check(book.Data.Notes[0]==original && book.Detail(original).Contains("后来想到"),"append preserves original");
+Check(book.Find("后来").Single()==original && book.Find("无匹配").Length==0,"recall thoughts");
 class TestService : HttpMessageHandler
 {
     public int Calls;
