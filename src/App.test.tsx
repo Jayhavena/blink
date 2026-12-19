@@ -4,7 +4,7 @@ import App from './App'
 import type { AuthState, SyncAdapter } from './sync/types'
 
 const actions = {
-  createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
+  importBackup: vi.fn(), createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
   togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
 }
 

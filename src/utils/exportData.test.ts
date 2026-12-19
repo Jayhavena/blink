@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Item } from '../sync/types'
-import { downloadItems, formatItemsAsJson, formatItemsAsMarkdown } from './exportData'
+import { downloadItems, exportName, formatItemsAsJson, formatItemsAsMarkdown } from './exportData'
 
 const note: Item = {
   id: 'note', ownerId: 'user', content: '第一行\r\n第二行', isTodo: false, done: false,
@@ -12,8 +12,16 @@ const deleted = { ...note, id: 'deleted', content: '不可见', deletedAt: 0 }
 const items = [done, deleted, note, todo]
 
 it('keeps every active field in input order and excludes even epoch-zero deletions', () => {
-  expect(JSON.parse(formatItemsAsJson(items))).toEqual([done, note, todo])
-  expect(formatItemsAsJson([deleted])).toBe('[]')
+  const backup = JSON.parse(formatItemsAsJson(items))
+  expect(backup).toMatchObject({ format: 'Blink', version: 1, items: [done, note, todo] })
+  expect(Date.parse(backup.exportedAt)).toBeGreaterThan(0)
+  expect(JSON.parse(formatItemsAsJson([deleted])).items).toEqual([])
+})
+
+it('uses the local calendar date for both downloads', () => {
+  const now = new Date(2026, 0, 2, 0, 1)
+  expect(exportName(true, now)).toBe('Blink-2026-01-02.json')
+  expect(exportName(false, now)).toBe('Blink-2026-01-02.md')
 })
 
 it('groups active items and preserves multiline content in the same list item', () => {

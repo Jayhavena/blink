@@ -23,6 +23,7 @@ export type AuthState =
 export interface SyncActions {
   /** Trim on create/edit and reject empty input. Return the new ID only after the local write commits. */
   createItem(content: string, isTodo?: boolean): Promise<string>
+  importBackup(text: string): Promise<number>
   updateContent(id: string, content: string): Promise<void>
   /** Converting to a note resets done and doneAt. */
   toggleTodo(id: string): Promise<void>

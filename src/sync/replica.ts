@@ -10,7 +10,8 @@ type View = ReturnType<SyncAdapter['useItems']>
 // reconnect as well, including deletions missed while the browser was asleep.
 export async function exchange(db: SupabaseClient, owner: string, state: Snapshot) {
   const acknowledged = new Set<string>()
-  for (const { request, ids, patch } of state.queue) {
+  // Checkpoint large imports so a lost response only retries one batch.
+  for (const { request, ids, patch } of state.queue.slice(0, 32)) {
     const { error } = await db.rpc('blink_apply', {
       p_owner: owner, p_request: request, p_ids: ids, p_patch: patch,
     })
@@ -61,13 +62,14 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     const saved = await cache(state => {
       if (stopped) throw new Error('登录状态已变化')
       const op = plan(visibleItems(state, owner))
-      if (op) state.queue.push(op)
+      if (Array.isArray(op)) state.queue = state.queue.concat(op)
+      else if (op) state.queue.push(op)
     })
     if (stopped) return
     show(saved)
     tabs?.postMessage('queued')
     wake()
-  })
+  }, owner)
 
   function report(status: SyncStatus) {
     if (stopped) return
