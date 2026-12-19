@@ -1,19 +1,19 @@
 using System.Text.Json;
 
-public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt=null, Clip? Excerpt=null, Review? Review=null)
+public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt = null, Clip? Excerpt = null, Review? Review = null)
 {
     public override string ToString() =>
-        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt!=null || Review!=null ? " · 仅本机" : "")}\n{Content}";
+        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt != null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt != null || Review != null ? " · 仅本机" : "")}\n{Content}";
 }
 
-public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null, Thought[]? Thoughts=null, Guid DraftVersion=default);
-record DraftFile(Guid Version,string Text,bool Todo);
+public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue = null, Thought[]? Thoughts = null, Guid DraftVersion = default);
+record DraftFile(Guid Version, string Text, bool Todo);
 
-public partial class Notebook(string path, Guid? owner=null)
+public partial class Notebook(string path, Guid? owner = null)
 {
     public State Data { get; private set; } = Load(path);
 
-    static T? Read<T>(string file) where T:class
+    static T? Read<T>(string file) where T : class
     {
         try { return JsonSerializer.Deserialize<T>(File.ReadAllBytes(file)) ?? throw new InvalidDataException(); }
         catch (FileNotFoundException) { return null; }
@@ -21,43 +21,43 @@ public partial class Notebook(string path, Guid? owner=null)
 
     static State Load(string path)
     {
-        var state=Read<State>(path) ?? new("",false,[]);
+        var state = Read<State>(path) ?? new("", false, []);
         if (state.Draft is null || state.Notes is null) throw new InvalidDataException();
-        var draft=Read<DraftFile>(path+".draft");
-        return draft!=null && draft.Version==state.DraftVersion
-            ? state with { Draft=draft.Text, Todo=draft.Todo } : state;
+        var draft = Read<DraftFile>(path + ".draft");
+        return draft != null && draft.Version == state.DraftVersion
+            ? state with { Draft = draft.Text, Todo = draft.Todo } : state;
     }
 
-    static void Write<T>(string destination,T value)
+    static void Write<T>(string destination, T value)
     {
-        var temp=destination+".new";
-        using (var file=new FileStream(temp,FileMode.Create,FileAccess.Write,FileShare.None))
+        var temp = destination + ".new";
+        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            JsonSerializer.Serialize(file,value);
+            JsonSerializer.Serialize(file, value);
             file.Flush(true);
         }
-        File.Move(temp,destination,true);
+        File.Move(temp, destination, true);
     }
 
     void Commit(State next)
     {
-        Write(path,next);
-        Data=next;
+        Write(path, next);
+        Data = next;
     }
 
     public void Edit(string text, bool todo)
     {
-        var next=Data with { Draft=text, Todo=todo };
-        if (next==Data) return;
-        Write(path+".draft",new DraftFile(Data.DraftVersion,text,todo));
-        Data=next;
+        var next = Data with { Draft = text, Todo = todo };
+        if (next == Data) return;
+        Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo));
+        Data = next;
     }
 
     public bool Save()
     {
         if (string.IsNullOrWhiteSpace(Data.Draft)) return false;
         var note = new Note(Guid.NewGuid(), Data.Draft.Trim(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Data.Todo);
-        Commit(Data with { Draft="", DraftVersion=Guid.NewGuid(), Todo=false, Notes=[note, ..Data.Notes], Queue=Enqueue(note.Id,new { content=note.Content, isTodo=note.IsTodo, createdAt=note.CreatedAt, updatedAt=note.CreatedAt }) });
+        Commit(Data with { Draft = "", DraftVersion = Guid.NewGuid(), Todo = false, Notes = [note, .. Data.Notes], Queue = Enqueue(note.Id, new { content = note.Content, isTodo = note.IsTodo, createdAt = note.CreatedAt, updatedAt = note.CreatedAt }) });
         return true;
     }
 }
@@ -69,9 +69,9 @@ public partial class Notebook
     {
         if (string.IsNullOrWhiteSpace(clip.Quote) || string.IsNullOrWhiteSpace(clip.Source))
             throw new ArgumentException();
-        var note=new Note(Guid.NewGuid(), $"摘录｜{clip.Source}\n{clip.Quote}\n我的评论｜{clip.Comment}",
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),false,Excerpt:clip);
-        Commit(Data with { Notes=[note,..Data.Notes] });
+        var note = new Note(Guid.NewGuid(), $"摘录｜{clip.Source}\n{clip.Quote}\n我的评论｜{clip.Comment}",
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, Excerpt: clip);
+        Commit(Data with { Notes = [note, .. Data.Notes] });
     }
 }
 
@@ -79,13 +79,13 @@ public record Thought(Guid Id, Guid Parent, long At, string Body);
 public partial class Notebook
 {
     public Thought[] Thoughts => Data.Thoughts ?? [];
-    public void Append(Guid id,string text)
+    public void Append(Guid id, string text)
     {
-        if (!Data.Notes.Any(n=>n.Id==id) || string.IsNullOrWhiteSpace(text)) throw new ArgumentException();
-        var thought=new Thought(Guid.NewGuid(),id,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),text.Trim());
-        Commit(Data with { Thoughts=[..Thoughts,thought] });
+        if (!Data.Notes.Any(n => n.Id == id) || string.IsNullOrWhiteSpace(text)) throw new ArgumentException();
+        var thought = new Thought(Guid.NewGuid(), id, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), text.Trim());
+        Commit(Data with { Thoughts = [.. Thoughts, thought] });
     }
-    public Note[] Find(string query) => Data.Notes.Where(n=>string.IsNullOrWhiteSpace(query) || Detail(n).Contains(query.Trim(),StringComparison.OrdinalIgnoreCase)).ToArray();
-    public string Detail(Note note) => note + string.Concat(Thoughts.Where(t=>t.Parent==note.Id)
-        .Select(t=>$"\n\n想法 · {DateTimeOffset.FromUnixTimeMilliseconds(t.At).LocalDateTime:g}\n{t.Body}"));
+    public Note[] Find(string query) => Data.Notes.Where(n => string.IsNullOrWhiteSpace(query) || Detail(n).Contains(query.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+    public string Detail(Note note) => note + string.Concat(Thoughts.Where(t => t.Parent == note.Id)
+        .Select(t => $"\n\n想法 · {DateTimeOffset.FromUnixTimeMilliseconds(t.At).LocalDateTime:g}\n{t.Body}"));
 }

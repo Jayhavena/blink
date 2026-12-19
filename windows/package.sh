@@ -4,6 +4,7 @@ cd "$(dirname "$0")"
 out=$(mktemp -d)
 dotnet run --project Checks -c Release
 dotnet publish App -c Release -r win-x64 --self-contained true -o "$out/app"
+cp README.md "$out/app/README.md"
 cd "$out/app"
 for f in Blink.exe Blink.dll PresentationFramework.dll coreclr.dll; do test -s "$f"; done
 zip -qr ../Blink-win-x64.zip .
