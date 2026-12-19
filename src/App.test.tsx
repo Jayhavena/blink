@@ -48,7 +48,7 @@ it('shows sync status and capture controls only after authentication', () => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
     items: [], cacheStatus: 'ready', status: 'offline',
-    actions,
+    actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
   expect(html).toContain('同步不可用')
@@ -68,7 +68,7 @@ it.each([
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
     items: [], cacheStatus, status,
-    actions,
+    actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
   expect(html).toContain(message)
@@ -79,7 +79,7 @@ it('presents filters as one native radio group and names the capture mode and ac
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
     items: [], cacheStatus: 'ready', status: 'synced',
-    actions,
+    actions, pendingCount: 0, lastSyncedAt: null, retrySync: vi.fn(),
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
   expect(html).toContain('role="radiogroup"')

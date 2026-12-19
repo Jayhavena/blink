@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Ellipsis, FileJson, FileText, Info, LogOut, Search, X, Zap } from 'lucide-react'
+import { Ellipsis, FileJson, FileText, Info, LogOut, RefreshCw, Search, UserRound, X, Zap } from 'lucide-react'
 import { VersionDialog } from './VersionDialog'
-import type { FilterType, SyncStatus } from '../sync/types'
+import type { FilterType, SyncAdapter } from '../sync/types'
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
@@ -83,12 +83,15 @@ interface Props {
   onFilter: (filter: FilterType) => void
   query: string
   onSearch: (query: string) => void
-  status: SyncStatus
+  view: ReturnType<SyncAdapter['useItems']>
+  email?: string
   onExport: (format: 'markdown' | 'json') => void
   onSignOut: () => void
 }
 
-export function TopBar({ filter, onFilter, query, onSearch, status, onExport, onSignOut }: Props) {
+export function TopBar({ filter, onFilter, query, onSearch, view, email, onExport, onSignOut }: Props) {
+  const { status } = view
+  const [account, setAccount] = useState(false)
   const [versions, setVersions] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -121,11 +124,13 @@ export function TopBar({ filter, onFilter, query, onSearch, status, onExport, on
             {statuses[status]}
           </span>
           <ActionMenu label="更多操作">
+            <button className="menu-action" onClick={() => setAccount(true)}><UserRound size={17} />账号与同步</button>
             <button className="menu-action" onClick={() => setVersions(true)}><Info size={17} />版本与更新</button>
             <button className="menu-action" onClick={() => onExport('markdown')}><FileText size={17} />导出 Markdown</button>
             <button className="menu-action" onClick={() => onExport('json')}><FileJson size={17} />导出 JSON</button>
             <button className="menu-action" onClick={onSignOut}><LogOut size={17} />退出登录</button>
           </ActionMenu>
+          {account && <AccountDialog email={email} view={view} onClose={() => setAccount(false)} />}
           {versions && <VersionDialog onClose={() => setVersions(false)} />}
         </div>
       </div>
@@ -158,5 +163,34 @@ export function TopBar({ filter, onFilter, query, onSearch, status, onExport, on
         </div>
       </div>
     </header>
+  )
+}
+
+function AccountDialog({ email, view, onClose }: Pick<Props, 'email' | 'view'> & { onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { status, lastSyncedAt, pendingCount, retrySync, cacheStatus } = view
+  useEffect(() => { dialog.current?.showModal() }, [])
+
+  return (
+    <dialog ref={dialog} onClose={onClose} aria-labelledby="account-title"
+      className="m-auto w-[min(90vw,360px)] rounded-2xl border border-neutral-200 bg-white p-5 text-sm text-inherit shadow-xl backdrop:bg-black/40 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="mb-4 flex items-center justify-between">
+        <h2 id="account-title" className="text-base font-semibold">账号与同步</h2>
+        <button aria-label="关闭" className="icon-button -my-2 -mr-2" onClick={() => dialog.current?.close()}><X size={18} /></button>
+      </div>
+      <p className="break-all font-medium"><bdi>{email || '暂时无法获取邮箱'}</bdi></p>
+      <dl className="my-5 grid grid-cols-[auto_1fr] gap-3 border-t border-neutral-200 pt-4 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400">
+        <dt>同步状态</dt><dd className="text-right" role="status">{statuses[status]}</dd>
+        <dt>待同步操作</dt><dd className="text-right">{cacheStatus === 'ready' ? pendingCount + ' 项' : '—'}</dd>
+        <dt>本机上次同步</dt><dd className="text-right">{lastSyncedAt ? new Date(lastSyncedAt).toLocaleString('zh-CN') : '暂无记录'}</dd>
+      </dl>
+      {status === 'offline' && <p className="mb-3 leading-6">{cacheStatus === 'error'
+        ? '无法读取本机记录，请检查存储权限后重试。' : '请检查网络。连接恢复后会自动重试。'}</p>}
+      <button className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-neutral-900 text-white disabled:opacity-60 dark:bg-neutral-100 dark:text-black"
+        disabled={status === 'syncing'} onClick={retrySync}>
+        <RefreshCw size={16} className={status === 'syncing' ? 'motion-safe:animate-spin' : ''} />
+        {status === 'offline' ? '重试同步' : status === 'syncing' ? '同步中…' : '立即同步'}
+      </button>
+    </dialog>
   )
 }

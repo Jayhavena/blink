@@ -17,7 +17,7 @@ export type SyncStatus = 'synced' | 'syncing' | 'offline'
 export type AuthState =
   | { status: 'loading' }
   | { status: 'signedOut' }
-  | { status: 'signedIn'; userId: string }
+  | { status: 'signedIn'; userId: string; email?: string }
   | { status: 'error'; error: Error }
 
 export interface SyncActions {
@@ -46,6 +46,9 @@ export interface SyncAdapter {
     items: readonly Item[]
     cacheStatus: 'loading' | 'ready' | 'error'
     status: SyncStatus
+    lastSyncedAt: number | null
+    pendingCount: number
+    retrySync(): void
     actions: SyncActions
   }
 }

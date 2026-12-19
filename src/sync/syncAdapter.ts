@@ -16,8 +16,14 @@ export function createSyncAdapter(db: SupabaseClient, project: string, storageKe
     listeners.forEach(listener => listener())
   }
 
-  function session(userId?: string) {
-    if (auth.status === 'signedIn' && auth.userId === userId) return
+  function session(userId?: string, email?: string) {
+    if (auth.status === 'signedIn' && auth.userId === userId) {
+      if (email && auth.email !== email) {
+        auth = { ...auth, email }
+        notify()
+      }
+      return
+    }
     disconnect?.()
     disconnect = undefined
     view = null
@@ -26,7 +32,7 @@ export function createSyncAdapter(db: SupabaseClient, project: string, storageKe
       notify()
       return
     }
-    auth = { status: 'signedIn', userId }
+    auth = { status: 'signedIn', userId, email }
     disconnect = connect(db, project, userId, next => {
       view = next
       notify()
@@ -35,18 +41,21 @@ export function createSyncAdapter(db: SupabaseClient, project: string, storageKe
 
   // An expired token cannot be refreshed during an offline cold start.
   // The saved account only selects local data. The server still checks auth.uid().
-  function offlineOwner(): string | undefined {
+  function offlineUser(): { id: string; email?: string } | undefined {
     if (navigator.onLine) return
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-      if (saved?.refresh_token && !saved.user?.is_anonymous) return saved.user?.id
+      if (saved?.refresh_token && !saved.user?.is_anonymous && typeof saved.user?.id === 'string') {
+        return { id: saved.user.id, email: typeof saved.user.email === 'string' ? saved.user.email : undefined }
+      }
     } catch { /* Storage may be unavailable in private browsing. */ }
   }
-  const cached = offlineOwner()
-  if (cached) session(cached)
+  const cached = offlineUser()
+  if (cached) session(cached.id, cached.email)
   db.auth.onAuthStateChange((event, current) => {
-    if (current && !current.user.is_anonymous) session(current.user.id)
-    else session(event === 'INITIAL_SESSION' ? offlineOwner() : undefined)
+    const user = current && !current.user.is_anonymous ? current.user
+      : event === 'INITIAL_SESSION' ? offlineUser() : undefined
+    session(user?.id, user?.email)
   })
 
   return {
