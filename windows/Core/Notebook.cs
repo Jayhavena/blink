@@ -1,9 +1,9 @@
 using System.Text.Json;
 
-public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt=null)
+public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? DoneAt=null, Clip? Excerpt=null)
 {
     public override string ToString() =>
-        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}\n{Content}";
+        $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt!=null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt!=null ? " · 仅本机" : "")}\n{Content}";
 }
 
 public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue=null);
@@ -46,5 +46,18 @@ public partial class Notebook(string path, Guid? owner=null)
         var note = new Note(Guid.NewGuid(), Data.Draft.Trim(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Data.Todo);
         Commit(Data with { Draft="", Todo=false, Notes=[note, ..Data.Notes], Queue=Enqueue(note.Id,new { content=note.Content, isTodo=note.IsTodo, createdAt=note.CreatedAt, updatedAt=note.CreatedAt }) });
         return true;
+    }
+}
+
+public record Clip(string Source, string Quote, string Comment);
+public partial class Notebook
+{
+    public void SaveClip(Clip clip)
+    {
+        if (string.IsNullOrWhiteSpace(clip.Quote) || string.IsNullOrWhiteSpace(clip.Source))
+            throw new ArgumentException();
+        var note=new Note(Guid.NewGuid(), $"摘录｜{clip.Source}\n{clip.Quote}\n我的评论｜{clip.Comment}",
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),false,Excerpt:clip);
+        Commit(Data with { Notes=[note,..Data.Notes] });
     }
 }

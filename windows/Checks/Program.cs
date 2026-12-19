@@ -50,6 +50,9 @@ service.Mode="ok";
 await owned.Sync(http,user,default);
 Check(owned.PendingWrites.Length==0 && service.Applied.Count==1 && owned.Data.Notes.Length==2,"receipt replay and pull");
 
+book.SaveClip(new("来源","原文","评论"));
+book=new(path);
+Check(book.Data.Notes[0].Excerpt==new Clip("来源","原文","评论"),"structured clipping");
 class TestService : HttpMessageHandler
 {
     public int Calls;
