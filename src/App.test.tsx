@@ -3,6 +3,11 @@ import { expect, it, vi } from 'vitest'
 import App from './App'
 import type { AuthState, SyncAdapter } from './sync/types'
 
+const actions = {
+  createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
+  togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
+}
+
 function session(auth: AuthState): SyncAdapter {
   return {
     useAuth: () => auth,
@@ -43,10 +48,7 @@ it('shows sync status and capture controls only after authentication', () => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
     items: [], cacheStatus: 'ready', status: 'offline',
-    actions: {
-      createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
-      togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
-    },
+    actions,
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
   expect(html).toContain('同步不可用')
@@ -66,12 +68,22 @@ it.each([
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
     items: [], cacheStatus, status,
-    actions: {
-      createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
-      togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
-    },
+    actions,
   })
   const html = renderToStaticMarkup(<App adapter={adapter} />)
   expect(html).toContain(message)
   expect(html.includes('写下第一条')).toBe(status === 'synced')
+})
+
+it('presents filters as one native radio group and names the capture mode and action', () => {
+  const adapter = session({ status: 'signedIn', userId: 'a' })
+  adapter.useItems = () => ({
+    items: [], cacheStatus: 'ready', status: 'synced',
+    actions,
+  })
+  const html = renderToStaticMarkup(<App adapter={adapter} />)
+  expect(html).toContain('role="radiogroup"')
+  expect(html.match(/<input[^>]*type="radio"/g)).toHaveLength(3)
+  expect(html.match(/<input[^>]*checked=""/g)).toHaveLength(1)
+  expect(html).toContain('当前为灵感，切换为待办')
 })

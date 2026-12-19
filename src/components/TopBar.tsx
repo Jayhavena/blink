@@ -1,59 +1,66 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Ellipsis, FileJson, FileText, LogOut, Search, X, Zap } from 'lucide-react'
 import type { FilterType, SyncStatus } from '../sync/types'
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ right: number; top?: number; bottom?: number } | null>(null)
+  const [open, setOpen] = useState(false)
 
-  useEffect(() => {
-    if (!position) return
-    panel.current?.querySelector('button')?.focus({ preventScroll: true })
+  useLayoutEffect(() => {
+    const menu = panel.current
+    if (!open || !menu) return
+    function place() {
+      if (!trigger.current || !panel.current) return
+      const { right, top, bottom } = trigger.current.getBoundingClientRect()
+      const above = top > window.innerHeight - bottom
+      const space = above ? top : window.innerHeight - bottom
+      Object.assign(panel.current.style, {
+        right: Math.max(8, window.innerWidth - right) + 'px',
+        top: above ? 'auto' : bottom + 'px',
+        bottom: above ? window.innerHeight - top + 'px' : 'auto',
+        maxHeight: Math.max(44, space - 8) + 'px',
+      })
+    }
+    place()
+    menu.querySelector('button')?.focus({ preventScroll: true })
     function close(event: Event) {
       const target = event.target
       if (target instanceof Node && (panel.current?.contains(target) || trigger.current?.contains(target))) return
-      setPosition(null)
+      setOpen(false)
     }
     function escape(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setPosition(null)
+        setOpen(false)
         trigger.current?.focus({ preventScroll: true })
       }
     }
     document.addEventListener('pointerdown', close)
     document.addEventListener('focusin', close)
     document.addEventListener('keydown', escape)
-    window.addEventListener('scroll', close, true)
-    window.addEventListener('resize', close)
+    // Closing the soft keyboard can both scroll and resize the viewport.
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
     return () => {
       document.removeEventListener('pointerdown', close)
       document.removeEventListener('focusin', close)
       document.removeEventListener('keydown', escape)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
     }
-  }, [position])
+  }, [open])
 
   return (
     <>
-      <button ref={trigger} aria-label={label} aria-expanded={Boolean(position)} className="icon-button"
-        onClick={event => {
-          if (position) return setPosition(null)
-          const { right, top, bottom } = event.currentTarget.getBoundingClientRect()
-          const above = top > window.innerHeight - bottom
-          setPosition({
-            right: window.innerWidth - right,
-            ...(above ? { bottom: window.innerHeight - top } : { top: bottom }),
-          })
-        }}>
+      <button ref={trigger} aria-label={label} aria-expanded={open} className="icon-button"
+        onMouseDown={event => event.preventDefault()} onClick={() => setOpen(value => !value)}>
         <Ellipsis size={20} />
       </button>
-      {position && (
-        <div ref={panel} style={position} role="group" aria-label={label}
-          className="fixed z-20 max-h-[42dvh] w-44 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
+      {open && (
+        <div ref={panel} role="group" aria-label={label}
+          className="fixed z-20 w-44 overflow-y-auto rounded-xl border border-neutral-200 bg-white p-1.5 shadow-lg dark:border-neutral-700 dark:bg-neutral-900"
           onClick={() => {
-            setPosition(null)
+            setOpen(false)
             trigger.current?.focus({ preventScroll: true })
           }}>
           {children}
@@ -115,12 +122,15 @@ export function TopBar({ filter, onFilter, query, onSearch, status, onExport, on
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between gap-3 sm:mt-5">
-        <div role="group" aria-label="筛选" className="flex shrink-0 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
+        <div role="radiogroup" aria-label="筛选" className="flex shrink-0 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
           {(Object.keys(tabs) as FilterType[]).map(key => (
-            <button key={key} aria-pressed={filter === key} onClick={() => onFilter(key)}
-              className="h-9 rounded-lg px-2.5 text-sm text-neutral-600 aria-pressed:bg-white aria-pressed:font-medium aria-pressed:text-black aria-pressed:shadow-sm sm:px-4 dark:text-neutral-400 dark:aria-pressed:bg-neutral-700 dark:aria-pressed:text-white">
-              {tabs[key]}
-            </button>
+            <label key={key} className="relative cursor-pointer">
+              <input type="radio" name="filter" className="peer absolute inset-0 size-full cursor-pointer opacity-0"
+                checked={filter === key} onChange={() => onFilter(key)} />
+              <span className="grid h-9 place-items-center rounded-lg px-2.5 text-sm text-neutral-600 peer-checked:bg-white peer-checked:font-medium peer-checked:text-black peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-neutral-500 sm:px-4 dark:text-neutral-400 dark:peer-checked:bg-neutral-700 dark:peer-checked:text-white">
+                {tabs[key]}
+              </span>
+            </label>
           ))}
         </div>
         <div className="flex h-10 min-w-0 max-w-[220px] flex-1 items-center gap-2 rounded-xl border border-neutral-200 pl-3 text-neutral-500 focus-within:border-neutral-500 dark:border-neutral-800 dark:focus-within:border-neutral-500">
