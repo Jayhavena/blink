@@ -42,7 +42,7 @@ it('never mounts private content or reveals raw authentication errors during rec
 it('shows sync status and capture controls only after authentication', () => {
   const adapter = session({ status: 'signedIn', userId: 'a' })
   adapter.useItems = () => ({
-    items: [], status: 'offline',
+    items: [], cacheStatus: 'ready', status: 'offline',
     actions: {
       createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
       togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
@@ -53,4 +53,25 @@ it('shows sync status and capture controls only after authentication', () => {
   expect(html).toContain('快速记录')
   expect(html).toContain('更多操作')
   expect(html).not.toContain('发送验证码')
+})
+
+it.each([
+  ['loading', 'syncing', '正在读取本机记录'],
+  ['loading', 'offline', '正在读取本机记录'],
+  ['error', 'offline', '暂时无法读取本机记录'],
+  ['ready', 'syncing', '正在同步记录'],
+  ['ready', 'offline', '本机暂无记录'],
+  ['ready', 'synced', '写下第一条灵感或待办'],
+] as const)('distinguishes %s cache and %s network on startup', (cacheStatus, status, message) => {
+  const adapter = session({ status: 'signedIn', userId: 'a' })
+  adapter.useItems = () => ({
+    items: [], cacheStatus, status,
+    actions: {
+      createItem: vi.fn(), updateContent: vi.fn(), toggleTodo: vi.fn(), toggleDone: vi.fn(),
+      togglePinned: vi.fn(), softDelete: vi.fn(), clearCompleted: vi.fn(), restoreItems: vi.fn(),
+    },
+  })
+  const html = renderToStaticMarkup(<App adapter={adapter} />)
+  expect(html).toContain(message)
+  expect(html.includes('写下第一条')).toBe(status === 'synced')
 })

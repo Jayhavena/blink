@@ -9,7 +9,7 @@ import type { FilterType, SyncAdapter } from './sync/types'
 import { downloadItems } from './utils/exportData'
 
 function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }) {
-  const { items, status, actions } = adapter.useItems()
+  const { items, cacheStatus, status, actions } = adapter.useItems()
   const [filter, setFilter] = useState<FilterType>('all')
   const [asTodo, setAsTodo] = useState(false)
   const [query, setQuery] = useState('')
@@ -47,6 +47,10 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
     <div className="flex min-h-0 flex-1 flex-col px-4 sm:px-6">
       <TopBar filter={filter} onFilter={select} query={query} onSearch={search} status={status}
         onExport={format => {
+          if (cacheStatus !== 'ready' || (!items.length && status !== 'synced')) {
+            notify('记录尚未加载完成，请稍后再导出。')
+            return
+          }
           try {
             downloadItems(items, format)
           } catch {
@@ -63,7 +67,7 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
         }} />
       <div className="relative min-h-0 flex-1">
         <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
-          <ItemSections items={items} filter={filter} query={query} actions={actions}
+          <ItemSections items={items} cacheStatus={cacheStatus} status={status} filter={filter} query={query} actions={actions}
             onNotify={(message, duration) => notify(message, undefined, duration)}
             onDeleted={ids => {
               if (ids.length) notify(ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条`, ids)

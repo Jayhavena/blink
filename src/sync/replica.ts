@@ -46,7 +46,7 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
   let busy = false
   let again = false
   let live = false
-  let initialized = false
+  let cacheStatus: View['cacheStatus'] = 'loading'
   let timer: number
   let items: View['items'] = []
   const actions = itemActions(async plan => {
@@ -64,8 +64,9 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
 
   function show(state: Snapshot, status: SyncStatus = 'syncing') {
     if (stopped) return
+    cacheStatus = 'ready'
     items = visibleItems(state, owner)
-    publish({ items, actions, status: navigator.onLine ? status : 'offline' })
+    publish({ items, actions, cacheStatus, status: navigator.onLine ? status : 'offline' })
   }
 
   function wake() {
@@ -82,8 +83,7 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     try {
       const local = await cache()
       if (stopped) return
-      if (!initialized || !navigator.onLine || local.queue.length) show(local)
-      initialized = true
+      if (cacheStatus !== 'ready' || !navigator.onLine || local.queue.length) show(local)
       if (!navigator.onLine) return
       const { rows, acknowledged } = await exchange(db, owner, local)
       if (stopped) return
@@ -97,7 +97,8 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
       show(latest, latest.queue.length ? 'syncing' : 'synced')
       if (latest.queue.length) again = true
     } catch {
-      if (!stopped) publish({ items, actions, status: 'offline' })
+      if (cacheStatus === 'loading') cacheStatus = 'error'
+      if (!stopped) publish({ items, actions, cacheStatus, status: 'offline' })
     } finally {
       busy = false
       if (!stopped && navigator.onLine) {
@@ -117,12 +118,12 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     })
   if (tabs) tabs.onmessage = wake
   function offline() {
-    if (!stopped) publish({ items, actions, status: 'offline' })
+    if (!stopped) publish({ items, actions, cacheStatus, status: 'offline' })
   }
   window.addEventListener('online', wake)
   window.addEventListener('offline', offline)
   window.addEventListener('focus', wake)
-  publish({ items, actions, status: navigator.onLine ? 'syncing' : 'offline' })
+  publish({ items, actions, cacheStatus, status: navigator.onLine ? 'syncing' : 'offline' })
   wake()
   return () => {
     stopped = true

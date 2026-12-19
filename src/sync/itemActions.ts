@@ -26,13 +26,15 @@ export function itemActions(enqueue: Enqueue): SyncActions {
   }
 
   return {
-    createItem(content, isTodo = false) {
-      return enqueue(() => {
+    async createItem(content, isTodo = false) {
+      const id = crypto.randomUUID()
+      await enqueue(() => {
         const now = Date.now()
-        return change([crypto.randomUUID()], {
+        return change([id], {
           content: trimmed(content), isTodo, createdAt: now, updatedAt: now,
         })
       })
+      return id
     },
     updateContent: (id, content) => update(id, () => ({ content: trimmed(content) })),
     toggleTodo: id => update(id, item => ({ isTodo: !item.isTodo, done: false, doneAt: null })),
