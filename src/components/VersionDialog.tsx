@@ -16,6 +16,7 @@ export function VersionDialog({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [status, setStatus] = useState<UpdateStatus | 'idle' | 'checking'>('idle')
   useEffect(() => { dialog.current?.showModal() }, [])
+  const apkVersion = /\bBlinkAndroid\/(\d+\.\d+\.\d+)\b/.exec(navigator.userAgent)?.[1]
   const webView = /Android.*; wv\)/i.test(navigator.userAgent)
 
   return (
@@ -30,7 +31,7 @@ export function VersionDialog({ onClose }: { onClose: () => void }) {
       <dl className="grid grid-cols-[auto_1fr] gap-2 text-neutral-600 dark:text-neutral-400">
         <dt>网页版本</dt><dd className="text-right">Blink {current.version}</dd>
         <dt>构建时间</dt><dd className="text-right">{new Date(current.build).toLocaleString('zh-CN')}</dd>
-        {webView && <><dt>APK 版本</dt><dd className="text-right">长按桌面图标，查看应用信息</dd></>}
+        {(webView || apkVersion) && <><dt>APK 版本</dt><dd className="text-right">{apkVersion ?? '长按桌面图标，查看应用信息'}</dd></>}
       </dl>
       <p role="status" className="mt-5 min-h-10 leading-5">{messages[status]}</p>
       <button disabled={status === 'checking' || status === 'unsupported'}

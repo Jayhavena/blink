@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { openCache } from './cache'
 import { itemActions } from './itemActions'
-import { reconcile, visibleItems, type Row, type Snapshot } from './outbox'
+import { reconcile, projectItems, type Row, type Snapshot } from './outbox'
 import type { SyncAdapter, SyncStatus } from './types'
 
 type View = ReturnType<SyncAdapter['useItems']>
@@ -56,12 +56,13 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
     const saved = Number(localStorage.getItem(timeKey))
     if (saved > 0 && Number.isFinite(new Date(saved).getTime())) lastSyncedAt = saved
   } catch { /* Sync still works without the optional timestamp. */ }
-  let items: View['items'] = []
+  let records: Pick<View, 'items' | 'deletedItems'> = { items: [], deletedItems: [] }
   const actions = itemActions(async plan => {
     if (stopped) throw new Error('登录状态已变化')
     const saved = await cache(state => {
       if (stopped) throw new Error('登录状态已变化')
-      const op = plan(visibleItems(state, owner))
+      const { items, deletedItems } = projectItems(state, owner)
+      const op = plan(items, deletedItems)
       if (Array.isArray(op)) state.queue = state.queue.concat(op)
       else if (op) state.queue.push(op)
     })
@@ -73,7 +74,7 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
 
   function report(status: SyncStatus) {
     if (stopped) return
-    publish({ items, actions, cacheStatus, pendingCount, lastSyncedAt, retrySync,
+    publish({ ...records, actions, cacheStatus, pendingCount, lastSyncedAt, retrySync,
       status: navigator.onLine ? status : 'offline' })
   }
 
@@ -85,7 +86,7 @@ export function connect(db: SupabaseClient, project: string, owner: string, publ
   function show(state: Snapshot, status: SyncStatus = 'syncing') {
     if (stopped) return
     cacheStatus = 'ready'
-    items = visibleItems(state, owner)
+    records = projectItems(state, owner)
     pendingCount = state.queue.length
     report(status)
   }

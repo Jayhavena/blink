@@ -1,59 +1,34 @@
-# STATUS.md — Blink Progress Board
+# Blink 发布与验收
 
-> **Update Policy**: `STATUS.md` is the single progress anchor on `main`. Feature-branch agents should NOT edit this file directly during parallel work; report a concise handoff summary and let the maintainer update `STATUS.md` after merging to `main`.
+## 当前版本
 
-## 当前阶段 (Current Phase)
+- Web 1.3.0 增加「更多操作 → 最近删除」。按删除时间倒序查看，逐条恢复到原分组。保留置顶与完成状态，没有永久清空或自动过期。
+- Android 1.1.0（versionCode 3）支持系统分享文字和链接。确认前可编辑、选择灵感或待办、取消。分享内容仅暂存在内存，原草稿不变。Android 1.0.1 可在线更新网页，系统分享入口需要覆盖安装 1.1.0。
+- 使用 Supabase 邮箱验证码、PostgreSQL 和按账号隔离的本地缓存。旧版 InstantDB 计划已停用。本次无需变更数据库或鉴权配置。
+- GitHub 的生产分支是 `main`，合并触发 Netlify 构建。网页后台下载，重新打开生效，可在「版本与更新」检查。
 
-- `feat/capture-reading` 从 Supabase 版本 `c1e244f` 分出。基础功能与邮箱登录已在旧版 Netlify 站点试用，本次前端更新仅在本地提交，待审查与部署。
-- 最新交互以本轮任务为准。Enter 换行，Ctrl/Cmd + Enter 或箭头发送。「待办」默认选中待办模式，「全部」「灵感」默认记录灵感，可手动切换。按账号恢复草稿，提交成功后清除对应草稿。
-- 灵感超过四个显示行时默认收起，点卡片切换，长文从「… → 编辑」修改。搜索命中时展开并高亮。桌面鼠标悬停或键盘聚焦显示复制、置顶和更多操作，窄屏和触屏可用常驻菜单。复制包含完整原文。
+## 发布记录
 
-### 本轮变更文件
+每次发布补一行，记录代码提交、Netlify 生产状态和实际测试过的设备。预览成功不能单独证明生产站已 Live。
 
-- 输入与列表状态涉及 `src/App.tsx`、`src/components/Composer.tsx`。
-- 卡片、搜索与操作反馈涉及 `src/components/ItemRow.tsx`、`src/components/ItemSections.tsx`、`src/components/ItemText.tsx`（新增）、`src/components/UndoToast.tsx`。
-- 样式、测试与交接涉及 `src/index.css`、`src/components/ItemSections.test.tsx`、`STATUS.md`。同步层、数据结构和鉴权配置保持不变。
+| 版本 | GitHub 提交 | Netlify 生产状态 | 真机记录 |
+| --- | --- | --- | --- |
+| Web 1.3.0 / APK 1.1.0 | [fe30cda](https://github.com/Jayhavena/blink/commit/fe30cda04347181153320371697b06c82d893687) | Live 待核实 | 小米与 Windows 待统一验收 |
+| Web 1.2.0 | [79b9133](https://github.com/Jayhavena/blink/pull/3) | 预览成功，Live 未独立核实 | 离线去重和强退恢复并入下方验收 |
+| Web 1.1.0 / APK 1.0.1 | [ca0f0f6](https://github.com/Jayhavena/blink/pull/2) | 已由手机确认收到网页更新 | 小米显示网页 1.1.0，检查更新成功 |
+| 首个 Supabase 网页版 | [cb10265](https://github.com/Jayhavena/blink/pull/1) | 已在生产站使用 | 小米已登录并显示同步记录 |
 
-### 验收与待办
+## 自动化验证
 
-- [x] `npm run verify` 通过，TypeScript、ESLint、Vitest 8 个文件 39 项测试、Vite 生产构建与 PWA 预缓存均成功。
-- [x] Chromium 使用模拟服务响应检查桌面与触屏交互，覆盖 360、390、639、640、768、1024 px，验证输入防误发、刷新恢复、四行折叠、搜索、复制和暗色滚动条。
-- [ ] 在现有 Netlify 项目更新静态文件后，复核 Windows 中文输入法、小米软键盘、iPad 侧拉模式和剪贴板授权。真实跨端同步与断网恢复仍需实机验收。
+Web 1.3.0 已通过 `npm run verify`（11 个文件、62 项测试）。Chromium 配合隔离的 PostgreSQL 和 PostgREST 验证了双端恢复、离线补传、草稿保留和分享确认。登录、实时通知和浏览器内的分享消息使用模拟输入。APK 1.1.0 与 1.0.1 的签名证书一致。
 
----
+## 本轮统一真机验收
 
-## 原始 MVP 路线图（历史记录）
+先保留原有草稿，确认小米与 Windows 登录同一账号，网页版本均为 1.3.0。使用单独的测试文字，避免改动已有记录。
 
-以下保留原阶段安排。当前版本已按维护者决定改用 Supabase，旧版 InstantDB 前置步骤不再适用。
+- [ ] 小米断网，新建一条带唯一标记的待办，仍在断网状态下重启 Blink。待办应保留，恢复联网后 Windows 只出现一次。
+- [ ] 手动输入多行内容，不提交。在小米应用信息里结束运行后重开，核对文字和类型。不要清除应用数据。
+- [ ] 删除测试灵感和已完成待办，在另一端「最近删除」恢复，核对两端原分组、置顶与完成状态。普通搜索和导出不应包含已删除条目。
+- [ ] 用相同签名的 APK 1.1.0 覆盖安装。从系统分享菜单分别发送文字和链接。取消时无记录且原草稿保留，确认后另一端只新增一条。检查「版本与更新」仍能访问。
 
-### 旧版人工前置项（仅供追溯）
-> 以下事项涉及账号与敏感凭据，由维护者本人操作，**严禁交给任何 AI Agent**：
-- [ ] 在 InstantDB Dashboard 创建 `Blink` 应用，获取 `VITE_INSTANT_APP_ID`。
-- [ ] 本地新建 `.env.local` 填入 `VITE_INSTANT_APP_ID`（已加入 `.gitignore`，切勿提交）。
-- [ ] 在 Cloudflare Pages 或 Vercel 绑定本 GitHub 仓库，配置生产环境变量 `VITE_INSTANT_APP_ID` 与 `main` 分支自动部署。
-- [ ] 后续 Phase 2 审查完 `instant.schema.ts` 与 `instant.perms.ts` 后，由本机手动执行 `npx instant-cli push`。
-
-### Phase 1: 脚手架与门禁基线
-- 初始化 Vite 6 + React 19 + TypeScript (strict) + Tailwind CSS v3.4 + `lucide-react` + `vite-plugin-pwa` + Vitest + ESLint。
-- 配置 `npm run verify`（`tsc --noEmit` + `eslint` + `vitest run` + `vite build`）并验证全绿。
-- 落地 PWA manifest（应用名 `Blink`、基础图标、静默 `autoUpdate`）。
-
-### Phase 2: 数据同步层与登录隔离
-- 编写 `instant.schema.ts` 与 `instant.perms.ts`（人工审查并本机推送）。
-- 实现 `src/sync/`（`types.ts`、`instantClient.ts`、`syncAdapter.ts`），把 InstantDB SDK 完全隔离在适配层内。
-- 实现 `AuthGate.tsx`（纯邮箱 + 6 位验证码登录，零 OAuth 跳转）。
-
-### Phase 3: 核心交互与纯工具单测
-- 实现纯函数模块及单元测试：`src/utils/`（`linkify.ts`、`timeFormat.ts`、`draftStorage.ts`、`exportData.ts`）。
-- 实现核心组件：`TopBar.tsx`、`Composer.tsx`（含 IME 防误发与草稿持久化）、`ItemSections.tsx`（顶部待办 + 灵感流 + 底部折叠已完成 + 分区独立置顶）、`ItemRow.tsx`（500ms 延迟划掉沉底 + 就地编辑 + 无 Hover 触屏操作）、`UndoToast.tsx`。
-- 在 `App.tsx` 完成桌面/移动端自适应布局与全局快捷键组装。
-
-### Phase 4: 三端实机验收与上线
-- 合并到 `main` 触发自动部署。
-- 按 `DESIGN.md` §9 在 Windows、小米安卓、iPad（Slide Over）完成 5 组实机验收。
-
----
-
-## 已完成 (Completed)
-- [x] 完成 MVP 产品边界、数据模型、三端 PWA 避坑约束与高对比黑白灰视觉规范定稿（见 `DESIGN.md`）。
-- [x] 锁定多 AI 协作纪律、包管理器/微版本、公开仓库安全红线与验证门禁规范（见 `AGENTS.md`）。
+仅修复验收中实际失败的项目。标签、文件夹和提醒暂不排期。

@@ -42,9 +42,10 @@ export interface SyncAdapter {
   sendMagicCode(email: string): Promise<void>
   verifyMagicCode(email: string, code: string): Promise<void>
   signOut(): Promise<void>
-  /** Only active items of the current user. Never expose a previous session's cache. */
+  /** Keep active and deleted records separate and scoped to the current account. */
   useItems(): {
     items: readonly Item[]
+    deletedItems: readonly Item[]
     cacheStatus: 'loading' | 'ready' | 'error'
     status: SyncStatus
     lastSyncedAt: number | null

@@ -1,0 +1,12 @@
+<resources>
+    <color name="canvas">#FFFFFF</color>
+    <bool name="light">true</bool>
+    <style name="Blink" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:isLightTheme">@bool/light</item>
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:statusBarColor">@color/canvas</item>
+        <item name="android:navigationBarColor">@color/canvas</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar">@bool/light</item>
+    </style>
+</resources>
