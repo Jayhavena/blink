@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Ellipsis, FileJson, FileText, LogOut, Search, X, Zap } from 'lucide-react'
+import { Ellipsis, FileJson, FileText, Info, LogOut, Search, X, Zap } from 'lucide-react'
+import { VersionDialog } from './VersionDialog'
 import type { FilterType, SyncStatus } from '../sync/types'
 
 export function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
@@ -13,6 +14,10 @@ export function ActionMenu({ label, children }: { label: string; children: React
     function place() {
       if (!trigger.current || !panel.current) return
       const { right, top, bottom } = trigger.current.getBoundingClientRect()
+      if (bottom <= 0 || top >= window.innerHeight) {
+        setOpen(false)
+        return
+      }
       const above = top > window.innerHeight - bottom
       const space = above ? top : window.innerHeight - bottom
       Object.assign(panel.current.style, {
@@ -84,6 +89,7 @@ interface Props {
 }
 
 export function TopBar({ filter, onFilter, query, onSearch, status, onExport, onSignOut }: Props) {
+  const [versions, setVersions] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -115,10 +121,12 @@ export function TopBar({ filter, onFilter, query, onSearch, status, onExport, on
             {statuses[status]}
           </span>
           <ActionMenu label="更多操作">
+            <button className="menu-action" onClick={() => setVersions(true)}><Info size={17} />版本与更新</button>
             <button className="menu-action" onClick={() => onExport('markdown')}><FileText size={17} />导出 Markdown</button>
             <button className="menu-action" onClick={() => onExport('json')}><FileJson size={17} />导出 JSON</button>
             <button className="menu-action" onClick={onSignOut}><LogOut size={17} />退出登录</button>
           </ActionMenu>
+          {versions && <VersionDialog onClose={() => setVersions(false)} />}
         </div>
       </div>
       <div className="mt-2 flex items-center justify-between gap-3 sm:mt-5">
