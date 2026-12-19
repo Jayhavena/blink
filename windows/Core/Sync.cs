@@ -61,6 +61,7 @@ public partial class Notebook
             Commit(Data with { Queue = PendingWrites[1..] });
         }
 
+        static bool ValidTime(long value) => value is >= -62135596800000 and <= 253402300799999;
         long cursor = 0;
         var rows = new Dictionary<Guid, Note?>();
         while (true)
@@ -70,7 +71,9 @@ public partial class Notebook
             if (page.Length == 0) break;
             foreach (var row in page)
             {
-                if (row.OwnerId != owner || row.Revision <= cursor || string.IsNullOrWhiteSpace(row.Content))
+                if (row.OwnerId != owner || row.Id == Guid.Empty || row.Revision <= cursor ||
+                    string.IsNullOrWhiteSpace(row.Content) || !ValidTime(row.CreatedAt) ||
+                    row.DoneAt is long done && !ValidTime(done))
                     throw new InvalidDataException();
                 cursor = row.Revision;
                 rows[row.Id] = row.DeletedAt == null ? new(row.Id, row.Content, row.CreatedAt, row.IsTodo, row.DoneAt) : null;

@@ -6,12 +6,12 @@ public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? D
         $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt != null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt != null || Review != null ? " · 仅本机" : "")}\n{Content}";
 }
 
-public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue = null, Thought[]? Thoughts = null, Guid DraftVersion = default);
-record DraftFile(Guid Version, string Text, bool Todo);
+public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue = null, Thought[]? Thoughts = null, Guid DraftVersion = default, Guid? Scope = null);
+record DraftFile(Guid Version, string Text, bool Todo, Guid? Scope = null);
 
 public partial class Notebook(string path, Guid? owner = null)
 {
-    public State Data { get; private set; } = Load(path);
+    public State Data { get; private set; } = Load(path, owner);
 
     static T? Read<T>(string file) where T : class
     {
@@ -19,11 +19,18 @@ public partial class Notebook(string path, Guid? owner = null)
         catch (FileNotFoundException) { return null; }
     }
 
-    static State Load(string path)
+    static State Load(string path, Guid? owner)
     {
         var state = Read<State>(path) ?? new("", false, []);
         if (state.Draft is null || state.Notes is null) throw new InvalidDataException();
         var draft = Read<DraftFile>(path + ".draft");
+        var scope = owner ?? Guid.Empty;
+        // Legacy snapshots had no scope. Pending operations still carry their owner.
+        if (owner == Guid.Empty || state.Scope is Guid saved && saved != scope ||
+            draft?.Scope is Guid edited && edited != scope ||
+            state.Queue?.Any(op => owner == null || op.Owner != owner) == true)
+            throw new InvalidDataException("本地数据与当前账号不匹配");
+        state = state with { Scope = scope };
         return draft != null && draft.Version == state.DraftVersion
             ? state with { Draft = draft.Text, Todo = draft.Todo } : state;
     }
@@ -51,7 +58,7 @@ public partial class Notebook(string path, Guid? owner = null)
         if (next == Data) return;
         try
         {
-            Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo));
+            Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo, Data.Scope));
             Data = next;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
