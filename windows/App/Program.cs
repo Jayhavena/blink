@@ -1,0 +1,148 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
+using Forms = System.Windows.Forms;
+
+partial class Capture : Window
+{
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr handle, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr handle, int id);
+
+    [STAThread]
+    static void Main()
+    {
+        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Blink.Native.Wake", out bool first);
+        if (!first) { wake.Set(); return; }
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        try
+        {
+            var window = new Capture();
+            var registration = ThreadPool.RegisterWaitForSingleObject(wake,
+                (_, _) => window.Dispatcher.InvokeAsync(window.Open), null, Timeout.Infinite, false);
+            window.Open();
+            app.Run();
+            registration.Unregister(null);
+        }
+        catch (Exception e) { MessageBox.Show("Blink 无法运行，请检查本机数据和权限。\n" + e.Message); }
+    }
+
+    static readonly string root = Directory.CreateDirectory(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BlinkNative")).FullName;
+    Notebook book = new(Path.Combine(root, "local.json"));
+    readonly TextBox editor = new() { AcceptsReturn=true, TextWrapping=TextWrapping.Wrap, Height=115, Padding=new(8), VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+    readonly CheckBox todo = new() { Content="待办", VerticalAlignment=VerticalAlignment.Center };
+    readonly TextBlock status = new() { TextWrapping=TextWrapping.Wrap, Margin=new(0,8,0,8) };
+    readonly ListBox recent = new();
+    readonly Forms.NotifyIcon tray = new() { Icon=System.Drawing.SystemIcons.Application, Text="Blink", ContextMenuStrip=new() };
+    bool composing, loading, quitting;
+
+    static Button ActionButton(string title, Action action)
+    {
+        var b = new Button { Content=title, Padding=new(10,5,10,5), Margin=new(4) };
+        b.Click += (_,_) => action();
+        return b;
+    }
+
+    Capture()
+    {
+        Title="Blink"; Width=470; Height=610; MinWidth=360; MinHeight=420; FontSize=15;
+        WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        var panel = new DockPanel { Margin=new(16) };
+        Content=panel;
+        void Top(UIElement child) { DockPanel.SetDock(child,Dock.Top); panel.Children.Add(child); }
+        var heading = new TextBlock { FontSize=16, Margin=new(0,0,0,12) };
+        Top(heading);
+        Top(editor);
+        var actions = new WrapPanel();
+        actions.Children.Add(todo);
+        actions.Children.Add(ActionButton("保存  Ctrl+Enter", Save));
+        actions.Children.Add(ActionButton("收起  Esc", Collapse));
+        Top(actions);
+        Top(status);
+        Top(ActionButton("复制所选记录", Copy));
+        panel.Children.Add(recent);
+        Restore();
+        editor.TextChanged += (_,_) => Persist();
+        todo.Click += (_,_) => Persist();
+        TextCompositionManager.AddPreviewTextInputStartHandler(this, (_,_) => composing=true);
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(this, (_,e) => composing=e.TextComposition.CompositionText.Length>0);
+        AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_,_) => composing=false), true);
+        PreviewKeyDown += (_,e) =>
+        {
+            if (composing || e.Key==Key.ImeProcessed || e.IsRepeat) return;
+            if (e.Key==Key.Escape) { e.Handled=true; Collapse(); }
+            if (editor.IsKeyboardFocused && e.Key==Key.Enter && Keyboard.Modifiers==ModifierKeys.Control)
+            { e.Handled=true; Save(); }
+        };
+        Closing += (_,e) => { if (!quitting) { e.Cancel=true; Collapse(); } };
+        tray.MouseClick += (_,e) => { if (e.Button==Forms.MouseButtons.Left) Open(); };
+        tray.ContextMenuStrip!.Items.Add("速记", null, (_,_) => Open());
+        tray.ContextMenuStrip.Items.Add("退出", null, (_,_) =>
+        {
+            if (!Persist()) { Open(); return; }
+            quitting=true;
+            Application.Current.Shutdown();
+        });
+        tray.Visible=true;
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(handle).AddHook((IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled) =>
+        {
+            if (msg==0x312 && w==1) { handled=true; Open(); }
+            if (msg==0x10D) composing=true;
+            if (msg==0x10E) composing=false;
+            return IntPtr.Zero;
+        });
+        bool registered=RegisterHotKey(handle,1,0x4003,0x42);
+        heading.Text=registered ? "Blink   /   Ctrl+Alt+B 唤起" : "快捷键不可用，点击托盘图标唤起";
+        Application.Current.Exit += (_,_) => { if (registered) UnregisterHotKey(handle,1); tray.Dispose(); };
+    }
+
+    void Open()
+    {
+        Show();
+        WindowState=WindowState.Normal;
+        if (Activate()) editor.Focus();
+        else tray.ShowBalloonTip(2000,"Blink","请点击任务栏中的 Blink 开始输入",Forms.ToolTipIcon.Info);
+    }
+
+    void Collapse() { if (Persist()) Hide(); }
+
+    void Restore()
+    {
+        loading=true;
+        editor.Text=book.Data.Draft;
+        editor.CaretIndex=editor.Text.Length;
+        todo.IsChecked=book.Data.Todo;
+        loading=false;
+        recent.ItemsSource=book.Data.Notes;
+        status.Text="近期记录 · 仅本机";
+    }
+
+    bool Persist()
+    {
+        if (loading) return true;
+        try { book.Edit(editor.Text,todo.IsChecked==true); return true; }
+        catch { status.Text="草稿未写入，请保留窗口并检查磁盘"; return false; }
+    }
+
+    void Save()
+    {
+        if (composing || !Persist()) return;
+        try { if (!book.Save()) return; }
+        catch { status.Text="保存失败，草稿已保留"; return; }
+        Restore();
+        editor.Focus();
+    }
+
+    void Copy()
+    {
+        if (recent.SelectedItem is not Note n) return;
+        try { Clipboard.SetText(n.Content); status.Text="已复制"; }
+        catch { status.Text="剪贴板忙，请重试"; }
+    }
+}
