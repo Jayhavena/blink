@@ -27,9 +27,10 @@ interface Props extends RowActions {
   status: SyncStatus
   filter: FilterType
   query: string
+  addedId?: string
 }
 
-export function ItemSections({ items, cacheStatus, status, filter, query, actions, onDeleted, onNotify }: Props) {
+export function ItemSections({ items, cacheStatus, status, addedId, filter, query, actions, onDeleted, onNotify }: Props) {
   const [expanded, setExpanded] = useState(false)
   const [now, setNow] = useState(Date.now)
   const pattern = useMemo(() => searchPattern(query), [query])
@@ -80,7 +81,7 @@ export function ItemSections({ items, cacheStatus, status, filter, query, action
     return (
       <ul className="divide-y divide-neutral-100 dark:divide-neutral-900">
         {rows.map(item => (
-          <ItemRow key={item.id} item={item} pattern={pattern} now={now} pending={pending.has(item.id)}
+          <ItemRow key={item.id} item={item} added={addedId === item.id} pattern={pattern} now={now} pending={pending.has(item.id)}
             onToggle={() => toggle(item)} actions={actions} onNotify={onNotify} onDeleted={onDeleted} />
         ))}
       </ul>

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AuthGate } from './components/AuthGate'
 import { Composer } from './components/Composer'
 import { ItemSections } from './components/ItemSections'
@@ -14,6 +14,12 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
   const [asTodo, setAsTodo] = useState(false)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<Notice[]>([])
+  const [added, setAdded] = useState<{ id: string; todo: boolean } | null>(null)
+  useEffect(() => {
+    if (!added) return
+    const timer = window.setTimeout(() => setAdded(null), 1600)
+    return () => window.clearTimeout(timer)
+  }, [added])
   const nextId = useRef(0)
   const list = useRef<HTMLDivElement>(null)
   const dismiss = useCallback((id: number) => {
@@ -33,11 +39,13 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
   }
 
   function search(value: string) {
+    setAdded(null)
     setQuery(value)
     list.current?.scrollTo(0, 0)
   }
 
   function select(value: FilterType) {
+    setAdded(null)
     setFilter(value)
     setAsTodo(value === 'todo')
     list.current?.scrollTo(0, 0)
@@ -61,13 +69,18 @@ function Workspace({ adapter, userId }: { adapter: SyncAdapter; userId: string }
       />
       <Composer userId={userId} createItem={actions.createItem} asTodo={asTodo}
         onToggle={() => setAsTodo(value => !value)}
-        onSaved={() => {
-          search('')
-          select(filter === 'all' ? 'all' : asTodo ? 'todo' : 'note')
+        onSaved={id => {
+          setQuery('')
+          if (filter !== 'all') setFilter(asTodo ? 'todo' : 'note')
+          setAdded({ id, todo: asTodo })
         }} />
+      <span className="sr-only" role="status">
+        {added && <span key={added.id}>{added.todo ? '已添加待办' : '已添加灵感'}</span>}
+      </span>
       <div className="relative min-h-0 flex-1">
         <div ref={list} className="-mx-2 h-full overflow-y-auto overscroll-contain px-2">
-          <ItemSections items={items} cacheStatus={cacheStatus} status={status} filter={filter} query={query} actions={actions}
+          <ItemSections items={items} cacheStatus={cacheStatus} status={status} addedId={added?.id}
+            filter={filter} query={query} actions={actions}
             onNotify={(message, duration) => notify(message, undefined, duration)}
             onDeleted={ids => {
               if (ids.length) notify(ids.length === 1 ? '已删除' : `已删除 ${ids.length} 条`, ids)
