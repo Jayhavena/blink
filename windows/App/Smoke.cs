@@ -7,30 +7,34 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Threading;
 
-class Smoke
+partial class Capture
 {
-    [STAThread]
-    static void Main()
+    // Use the packaged executable, the real controls, and a disposable profile.
+    internal static int SmokeTest()
     {
         var directory = Directory.CreateTempSubdirectory();
         Environment.SetEnvironmentVariable("BLINK_LOCAL_PUBLISHABLE_KEY", null);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        bool reserved = RegisterHotKey(IntPtr.Zero, 2, 0x4003, 0x42);
         try
         {
-            Capture.Exercise(directory.FullName);
-            Console.WriteLine("PASS WPF buttons, collapse, reopen, draft, duplicate save, search");
+            Exercise(directory.FullName);
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
         }
         finally
         {
+            if (reserved) UnregisterHotKey(IntPtr.Zero, 2);
             app.Shutdown();
             directory.Delete(true);
         }
     }
-}
 
-partial class Capture
-{
-    internal static void Exercise(string folder)
+    static void Exercise(string folder)
     {
         var window = new Capture(folder);
         void Pump() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
@@ -45,12 +49,21 @@ partial class Capture
         }
         window.Open();
         Pump();
+        if (window.registered || !window.tray.Visible || !window.IsVisible || !window.editor.IsLoaded)
+            throw new Exception("startup or hotkey fallback");
         window.editor.Text = "输入中文";
         Click("收起");
         if (window.IsVisible || new Notebook(Path.Combine(folder, "local.json")).Data.Draft != "输入中文")
             throw new Exception("collapse");
-        window.Open();
+        window.tray.ContextMenuStrip!.Items[0].PerformClick();
         Pump();
+        if (!window.IsVisible) throw new Exception("tray reopen");
+        string blocked = Path.Combine(folder, "local.json.new");
+        Directory.CreateDirectory(blocked);
+        Click("保存");
+        if (window.editor.Text != "输入中文" || window.book.Data.Notes.Length != 0)
+            throw new Exception("failed commit lost editor");
+        Directory.Delete(blocked);
         Click("保存");
         Click("保存");
         if (window.editor.Text != "" || window.book.Data.Notes.Single().Content != "输入中文")

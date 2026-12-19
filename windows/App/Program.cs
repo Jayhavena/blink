@@ -14,10 +14,11 @@ partial class Capture : Window
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr handle, int id);
 
     [STAThread]
-    static void Main()
+    static int Main(string[] args)
     {
+        if (args is ["--smoke-test"]) return SmokeTest();
         using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Blink.Native.Wake", out bool first);
-        if (!first) { wake.Set(); return; }
+        if (!first) { wake.Set(); return 0; }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
@@ -29,8 +30,9 @@ partial class Capture : Window
             window.Open();
             app.Run();
             registration.Unregister(null);
+            return 0;
         }
-        catch (Exception e) { MessageBox.Show("Blink 无法运行，请检查本机数据和权限。\n" + e.Message); }
+        catch (Exception e) { MessageBox.Show("Blink 无法运行，请检查本机数据和权限。\n" + e.Message); return 1; }
     }
 
     readonly string root;
@@ -41,6 +43,7 @@ partial class Capture : Window
     readonly TextBox search = new() { Padding = new(5), ToolTip = "Ctrl+F 搜索，方向键选择，Ctrl+Shift+C 复制原文" };
     readonly ListBox recent = new();
     readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application, Text = "Blink", ContextMenuStrip = new() };
+    readonly bool registered;
     bool composing, loading, quitting;
 
     static Button ActionButton(string title, Action action)
@@ -128,7 +131,7 @@ partial class Capture : Window
             if (msg == 0x10E) composing = false;
             return IntPtr.Zero;
         });
-        bool registered = RegisterHotKey(handle, 1, 0x4003, 0x42);
+        registered = RegisterHotKey(handle, 1, 0x4003, 0x42);
         heading.Text = registered ? "Blink   /   Ctrl+Alt+B 唤起" : "快捷键不可用，点击托盘图标唤起";
         Application.Current.Exit += (_, _) => { if (registered) UnregisterHotKey(handle, 1); tray.Dispose(); };
     }
