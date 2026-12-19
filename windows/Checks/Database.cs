@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,7 +12,7 @@ static class Database
         public Gateway() : base(new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false }) {}
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage msg,CancellationToken ct)
         {
-            msg.RequestUri=new Uri(msg.RequestUri!.AbsoluteUri.Replace("/rest/v1/","/"));
+            msg.RequestUri=new Uri(msg.RequestUri!.AbsoluteUri.Replace("/rest/v1/","/").Replace("/auth/v1/","/"));
             return base.SendAsync(msg,ct);
         }
     }
@@ -51,5 +53,33 @@ static class Database
         catch (HttpRequestException e) when ((int?)e.StatusCode==403) {}
         if(other.PendingWrites.Length!=1) throw new Exception();
         Console.WriteLine("PASS PostgreSQL RLS and RPC reject cross-account access");
+    }
+
+    public static async Task Otp(string port)
+    {
+        using var http=new HttpClient(new Gateway()){BaseAddress=new($"http://127.0.0.1:{int.Parse(port)}/")};
+        var mailPort=int.Parse(Environment.GetEnvironmentVariable("BLINK_MAIL_PORT")!);
+        using var mail=new HttpClient(new Gateway()){BaseAddress=new($"http://127.0.0.1:{mailPort}/api/v1/")};
+        const string email="tester@example.invalid";
+        using var setup=await http.PostAsJsonAsync("signup",new { email,password=Guid.NewGuid().ToString() });
+        setup.EnsureSuccessStatusCode();
+        await Task.Delay(2200);
+        var login=new Login(http);
+        await login.Request(email);
+        for(int i=0;i<20;i++)
+        {
+            await Task.Delay(300);
+            var list=await mail.GetFromJsonAsync<JsonElement>("messages");
+            var messages=list.GetProperty("messages");
+            if(messages.GetArrayLength()<2) continue;
+            var message=await mail.GetFromJsonAsync<JsonElement>("message/"+messages[0].GetProperty("ID").GetString());
+            var code=Regex.Match(message.GetProperty("Text").GetString()!,@"\b\d{6}\b");
+            if(!code.Success) throw new Exception("missing code");
+            var session=await login.Verify(email,code.Value);
+            if(session.Owner==Guid.Empty) throw new Exception();
+            Console.WriteLine("PASS isolated GoTrue OTP via Mailpit");
+            return;
+        }
+        throw new Exception("mail timeout");
     }
 }
