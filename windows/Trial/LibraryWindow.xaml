@@ -1,0 +1,133 @@
+<Window x:Class="LibraryWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Blink · 我的记录" Width="904" Height="612" MinWidth="784" MinHeight="480"
+    WindowStartupLocation="CenterScreen" Background="White" Foreground="#1B302B"
+    FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="LocalStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Section" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="#45675F"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="TextArea" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                <Setter Property="AcceptsReturn" Value="True"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+                <Setter Property="FontSize" Value="16"/>
+                <Setter Property="MinHeight" Value="48"/>
+                <Setter Property="Margin" Value="0,5,0,0"/>
+                <Style.Triggers>
+                    <Trigger Property="IsReadOnly" Value="True">
+                        <Setter Property="Padding" Value="0,5"/>
+                        <Setter Property="BorderBrush" Value="Transparent"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="316"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <Border Grid.Column="0" Background="#F4F8F7" BorderBrush="#DBE6E2" BorderThickness="0,0,1,0" Padding="16,18,16,14">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="4,0,0,18">
+                    <TextBlock Text="仅本机" Foreground="#59756C" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+                    <TextBlock Text="我的记录" FontWeight="SemiBold" FontSize="22"/>
+                </DockPanel>
+                <Grid DockPanel.Dock="Top">
+                    <TextBox x:Name="Search" AutomationProperties.Name="搜索正文和摘录" ToolTip="空格分词，每个词都需要命中"/>
+                    <TextBlock x:Name="Placeholder" Foreground="#657A75" VerticalAlignment="Center" Margin="11,0" FontSize="13"
+                               Text="搜索正文或摘录　 Ctrl + F" IsHitTestVisible="False"/>
+                </Grid>
+                <DockPanel DockPanel.Dock="Top" Margin="0,9,0,12">
+                    <Button x:Name="Clear" Content="清除筛选" FontSize="13" DockPanel.Dock="Right" Padding="8,4" Margin="6,0,0,0"/>
+                    <DatePicker x:Name="Day" Language="zh-CN" FirstDayOfWeek="Monday" VerticalAlignment="Center" AutomationProperties.Name="按日期查看"/>
+                </DockPanel>
+                <UniformGrid Rows="1" DockPanel.Dock="Top" Margin="0,0,0,12">
+                    <Button x:Name="Records" Padding="1,6" Margin="0,0,3,0" FontSize="13"/>
+                    <Button x:Name="Drafts" Padding="1,6" Margin="2,0,2,0" FontSize="13"/>
+                    <Button x:Name="Trash" Padding="1,6" Margin="3,0,0,0" FontSize="13"/>
+                </UniformGrid>
+                <TextBlock x:Name="Warning" DockPanel.Dock="Bottom" TextWrapping="Wrap" Foreground="#9E4328" Margin="2,6,0,0"/>
+                <ListBox x:Name="Results" Background="Transparent" BorderThickness="0"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch"
+                         AutomationProperties.Name="搜索结果">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Row" CornerRadius="7" Padding="11,9" Margin="0,1" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                            <ContentPresenter/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#E4EFEB"/></Trigger>
+                                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#D6EDE6"/></Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="#006C5B"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Meta}" FontSize="12" Foreground="#46685D" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Preview}" Margin="0,5,0,0" FontSize="14" Foreground="#19372E"
+                                           TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="61"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+        <Grid Grid.Column="1" Margin="24,16,22,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <DockPanel LastChildFill="False">
+                <Button x:Name="Quick" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="新建速记"/>
+                <TextBlock x:Name="Stamp" VerticalAlignment="Center" Foreground="#516C64" FontSize="13"/>
+            </DockPanel>
+            <TextBlock x:Name="Empty" Grid.Row="1" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="#637972"/>
+            <Grid x:Name="Details" Grid.Row="1" Margin="0,16,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/><RowDefinition x:Name="QuoteHeight" Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel x:Name="VersionBar" Margin="0,0,0,14">
+                    <Button x:Name="Versions" DockPanel.Dock="Right" FontSize="13"/>
+                    <TextBlock x:Name="Version" Style="{StaticResource Section}"/>
+                </DockPanel>
+                <DockPanel Grid.Row="1">
+                    <Button x:Name="CopyBody" Content="复制正文" DockPanel.Dock="Right" FontSize="13" Padding="9,4"/>
+                    <TextBlock Text="我的笔记" Style="{StaticResource Section}"/>
+                </DockPanel>
+                <TextBox x:Name="Body" Grid.Row="2" Style="{StaticResource TextArea}" AutomationProperties.Name="我的笔记"/>
+                <DockPanel x:Name="QuoteBar" Grid.Row="3" Margin="0,12,0,0">
+                    <Button x:Name="CopyQuote" Content="复制摘录" DockPanel.Dock="Right" FontSize="13" Padding="9,4"/>
+                    <TextBlock Text="摘录原文" Style="{StaticResource Section}"/>
+                </DockPanel>
+                <TextBox x:Name="Quote" Grid.Row="4" Style="{StaticResource TextArea}" AutomationProperties.Name="摘录原文"/>
+                <WrapPanel Grid.Row="5" Margin="0,18,0,6">
+                    <Button x:Name="Primary" Style="{StaticResource Primary}"/>
+                    <Button x:Name="Discard" Content="放弃修改"/>
+                    <Button x:Name="Delete" Foreground="#9C3728" Background="#FCF1ED"/>
+                </WrapPanel>
+            </Grid>
+            <TextBlock x:Name="Status" Grid.Row="2" TextWrapping="Wrap" FontSize="13" Margin="0,10,0,0" Foreground="#536960"
+                       AutomationProperties.LiveSetting="Polite" MinHeight="19"/>
+        </Grid>
+    </Grid>
+</Window>

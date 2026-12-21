@@ -6,12 +6,14 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
-sealed class TrialCapture : Capture
+sealed partial class TrialCapture : Capture
 {
     [STAThread]
-    static int Main() => RunResident(@"Local\Blink.QuickTrial.Wake", "BlinkQuickTrial", path => new TrialCapture(path));
+    static int Main(string[] args) => args is ["--check-local"] ? CheckLocal() :
+        RunResident(@"Local\Blink.QuickTrial.Wake", "BlinkQuickTrial", path => new TrialCapture(path));
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -25,12 +27,19 @@ sealed class TrialCapture : Capture
     readonly TrialNotes notes;
     readonly TranslateTransform move = new();
     readonly Forms.ToolStripMenuItem motion = new("窗口动画") { Checked = true, CheckOnClick = true };
-    readonly Forms.ToolStripMenuItem key = new("启用 Alt + X");
+    readonly Forms.ToolStripMenuItem key = new("设置快捷键…");
+    readonly Forms.ToolStripMenuItem undo = new("撤销上次改键");
+    readonly Hotkeys keys;
+    readonly DispatcherTimer draftTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    LibraryWindow? library;
+    KeyWindow? settings;
+    string quote = "";
+    bool loading, expanded, failed;
     readonly Forms.ToolStripMenuItem fail = new("模拟下一次保存失败") { CheckOnClick = true };
     readonly IntPtr handle;
     IntPtr source;
     uint sourceProcess;
-    bool fading, registered, saving;
+    bool fading, saving;
     int transition;
     bool Animate => motion.Checked && SystemParameters.ClientAreaAnimation;
 
@@ -60,7 +69,39 @@ sealed class TrialCapture : Capture
         pane.InputArea.Children.Add(editor);
         FocusManager.SetFocusedElement(this, editor);
         Activated += (_, _) => { if (!fading) editor.Focus(); };
-        editor.TextChanged += (_, _) => UpdateActions();
+        editor.TextChanged += (_, _) =>
+        {
+            if (loading) return;
+            ScheduleDraft();
+            UpdateActions();
+        };
+        draftTimer.Tick += (_, _) =>
+        {
+            if (composing) return;
+            draftTimer.Stop();
+            Checkpoint();
+        };
+        pane.Library.Click += (_, _) => OpenLibrary();
+        pane.Attach.Click += (_, _) => Attach();
+        pane.Replace.Click += (_, _) => Attach();
+        pane.Remove.Click += (_, _) => ChangeQuote("");
+        pane.Expand.Click += (_, _) =>
+        {
+            expanded = !expanded;
+            ShowQuote();
+            editor.Focus();
+        };
+        pane.Backup.Click += (_, _) =>
+        {
+            try
+            {
+                string all = editor.Text + (quote.Length == 0 ? "" : "\r\n\r\n摘录原文\r\n" + quote);
+                if (all.Length > 0) Clipboard.SetText(all);
+                pane.Error.Text = "已复制备份。原文仍在，请重试。";
+            }
+            catch (ExternalException) { pane.Error.Text = "复制失败，请手动选择文字。"; }
+            editor.Focus();
+        };
         pane.Resume.Click += (_, _) => Resume();
         pane.Dismiss.Click += (_, _) => Collapse();
         pane.Submit.Click += (_, _) => Save();
@@ -75,67 +116,191 @@ sealed class TrialCapture : Capture
                 if (!e.IsRepeat) Resume();
             }
         };
-        pane.Hotkey.Click += (_, _) => { ToggleKey(); editor.Focus(); };
-        key.Click += (_, _) => ToggleKey();
+        keys = new Hotkeys(folder, (id, chord) => RegisterHotKey(handle, id, 0x4000 | chord.Mods, (uint)chord.Key),
+            id => UnregisterHotKey(handle, id));
+        pane.Hotkey.Click += (_, _) => OpenSettings();
+        key.Click += (_, _) => OpenSettings();
+        undo.Click += (_, _) =>
+        {
+            var issue = keys.Undo();
+            UpdateKey();
+            tray.ShowBalloonTip(2000, Title, issue ?? "已撤销改键。当前为 " +
+                (keys.Configured?.ToString() ?? "仅用托盘"), Forms.ToolTipIcon.Info);
+        };
         fail.CheckedChanged += (_, _) => notes.FailNextSave = fail.Checked;
-        tray.Text = "Blink 速记 · 试玩";
+        tray.Text = "Blink · 速记与我的记录";
         var items = tray.ContextMenuStrip!.Items;
-        items.Insert(1, key);
-        items.Insert(2, motion);
-        items.Insert(3, fail);
-        items.Insert(4, new Forms.ToolStripSeparator());
-        Application.Current.Exit += (_, _) => { if (registered) UnregisterHotKey(handle, 1); };
+        items.Insert(1, new Forms.ToolStripMenuItem("我的记录", null, (_, _) => OpenLibrary()));
+        items.Insert(2, key);
+        items.Insert(3, undo);
+        items.Insert(4, motion);
+        items.Insert(5, fail);
+        items.Insert(6, new Forms.ToolStripSeparator());
+        Application.Current.Exit += (_, _) => { if (keys.ActiveId != 0) UnregisterHotKey(handle, keys.ActiveId); };
+        var issue = keys.Start();
+        UpdateKey();
+        if (issue != null) tray.ShowBalloonTip(2500, Title, issue, Forms.ToolTipIcon.Info);
+        notes.Changed += () => { if (!saving && !loading) UpdateResume(); };
         UpdateActions();
     }
 
-    void ToggleKey()
+    protected override bool IsCaptureKey(IntPtr id) => keys is { ActiveId: > 0 } && id == keys.ActiveId;
+
+    void UpdateKey()
     {
-        if (registered)
+        pane.Hotkey.Content = keys.Label;
+        key.Text = "设置快捷键…" + (keys.Configured == null ? "" : "    " + keys.Label);
+        undo.Enabled = keys.HasUndo && settings == null;
+    }
+
+    void OpenSettings()
+    {
+        if (settings == null)
         {
-            if (!UnregisterHotKey(handle, 1)) { pane.Hotkey.Content = "停用失败 · 请退出"; return; }
-            registered = false;
+            settings = new KeyWindow(keys, UpdateKey);
+            settings.Closed += (_, _) => { settings = null; UpdateKey(); };
+            UpdateKey();
         }
-        else
+        settings.Show();
+        settings.Activate();
+    }
+
+    protected override bool ReadyToQuit()
+    {
+        if (library?.Flush() != false) return true;
+        library.Activate();
+        return false;
+    }
+
+    void OpenLibrary()
+    {
+        if (IsVisible && !fading && (composing || !Checkpoint()))
         {
-            registered = RegisterHotKey(handle, 1, 0x4001, 0x58); // ALT | NOREPEAT, X
-            if (!registered)
-            {
-                pane.Hotkey.Content = "已占用 · 用托盘";
-                tray.ShowBalloonTip(2000, Title, "Alt + X 不可用，请单击托盘图标速记。", Forms.ToolTipIcon.Info);
-                return;
-            }
+            Activate();
+            editor.Focus();
+            return;
         }
-        key.Checked = registered;
-        pane.Hotkey.Content = registered ? "Alt + X" : "启用 Alt + X";
-        pane.Hotkey.ToolTip = registered ? "停用试玩快捷键" : "仅本次运行有效";
+        if (library == null)
+        {
+            library = new LibraryWindow(notes, FromLibrary, () => IsVisible && !fading);
+            library.Closed += (_, _) => library = null;
+        }
+        library.Show();
+        if (library.WindowState == WindowState.Minimized) library.WindowState = WindowState.Normal;
+        library.Activate();
+    }
+
+    void FromLibrary(TrialItem? item)
+    {
+        if (IsVisible && !fading && (item == null || item == notes.Current))
+        {
+            Activate();
+            editor.Focus();
+            return;
+        }
+        if (item != null && (item.Shelf != Shelf.Drafts || item == notes.Current)) return;
+        if (IsVisible && !fading && !Persist()) { Activate(); editor.Focus(); return; }
+        BeginCapture(GetForegroundWindow(), item);
+    }
+
+    void ScheduleDraft()
+    {
+        draftTimer.Stop();
+        draftTimer.Start();
+    }
+
+    bool Checkpoint()
+    {
+        if (!IsVisible || fading || saving || loading || composing) return false;
+        try { notes.Checkpoint(editor.Text, quote); return true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            UpdateActions("草稿未写入，请保留窗口或复制备份。");
+            return false;
+        }
+    }
+
+    void Attach()
+    {
+        if (composing || fading) return;
+        try
+        {
+            string text = Clipboard.GetText(TextDataFormat.UnicodeText);
+            if (string.IsNullOrWhiteSpace(text)) UpdateActions("剪贴板没有可用文字，原内容已保留。");
+            else if (quote.Length == 0 || MessageBox.Show(this, "用剪贴板文字替换当前摘录？", "Blink",
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                ChangeQuote(text);
+        }
+        catch (ExternalException) { UpdateActions("无法读取剪贴板，请重试。"); }
+        editor.Focus();
+    }
+
+    void ChangeQuote(string text)
+    {
+        quote = text;
+        expanded = false;
+        UpdateActions();
+        ScheduleDraft();
+        editor.Focus();
+    }
+
+    void UpdateResume()
+    {
+        bool resume = editor.Text.Length == 0 && quote.Length == 0 && notes.CanResume;
+        pane.Resume.Visibility = resume ? Visibility.Visible : Visibility.Collapsed;
+        pane.Help.Visibility = resume ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void UpdateActions(string error = "")
     {
-        bool blank = string.IsNullOrWhiteSpace(editor.Text);
-        bool resume = blank && notes.CanResume && error.Length == 0;
+        bool blank = TrialNotes.Empty(editor.Text, quote);
         pane.Hint.Visibility = editor.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         pane.Submit.IsEnabled = !blank;
-        pane.Submit.Content = error.Length != 0 && !blank ? "重试保存" : "保存";
-        pane.Resume.Visibility = resume ? Visibility.Visible : Visibility.Collapsed;
-        pane.Help.Visibility = !resume && error.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        pane.Submit.Content = failed && !blank ? "重试保存" : "保存";
         pane.Error.Text = error;
-        pane.Error.Visibility = error.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        pane.Backup.Visibility = blank ? Visibility.Collapsed : Visibility.Visible;
+        pane.Notice.Visibility = error.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowQuote();
+        UpdateResume();
     }
 
-    void SetText(string text)
+    void ShowQuote()
     {
+        bool attached = quote.Length != 0;
+        pane.AttachRow.Visibility = attached ? Visibility.Collapsed : Visibility.Visible;
+        pane.QuoteRow.Visibility = attached ? Visibility.Visible : Visibility.Collapsed;
+        pane.FullQuote.Visibility = expanded && attached ? Visibility.Visible : Visibility.Collapsed;
+        if (pane.FullQuote.Text != quote)
+        {
+            pane.FullQuote.Text = quote;
+            pane.FullQuote.ScrollToHome();
+        }
+        int length = Math.Min(quote.Length, 64);
+        if (length > 0 && char.IsHighSurrogate(quote[length - 1])) length--;
+        string sample = quote.Length > length ? quote[..length] + "…" : quote;
+        pane.Summary.Text = expanded ? "收起摘录" : "摘录 · " + sample.Replace('\r', ' ').Replace('\n', ' ');
+        Height = 216 + (expanded && attached ? 104 : 0) + (pane.Notice.Visibility == Visibility.Visible ? 48 : 0);
+    }
+
+    void SetText(string text, string excerpt = "")
+    {
+        draftTimer.Stop();
+        loading = true;
+        failed = expanded = false;
+        quote = excerpt;
         editor.IsUndoEnabled = false;
         editor.Text = text;
         editor.IsUndoEnabled = true;
         editor.CaretIndex = text.Length;
+        loading = false;
         UpdateActions();
     }
 
     void Resume()
     {
-        if (composing || fading || !pane.Resume.IsVisible) return;
-        SetText(notes.Resume());
+        if (composing || fading || !pane.Resume.IsVisible || !notes.CanResume) return;
+        string body = notes.Resume();
+        SetText(body, notes.Current!.Quote);
         editor.Focus();
     }
 
@@ -143,7 +308,8 @@ sealed class TrialCapture : Capture
     {
         if (fading || !IsVisible) return true;
         if (composing || saving) return false;
-        try { notes.Park(editor.Text); return true; }
+        draftTimer.Stop();
+        try { notes.Park(editor.Text, quote); return true; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             UpdateActions("草稿未写入，请保留窗口或复制备份。");
@@ -160,13 +326,15 @@ sealed class TrialCapture : Capture
     protected override void Save()
     {
         if (composing || saving || fading || !IsVisible || !pane.Submit.IsEnabled) return;
+        draftTimer.Stop();
         saving = true;
         try
         {
-            if (notes.Save(editor.Text)) ReturnToSource(saved: true);
+            if (notes.Save(editor.Text, quote)) ReturnToSource(saved: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            failed = true;
             UpdateActions("未保存。请重试或复制备份。");
             editor.Focus();
         }
@@ -185,15 +353,22 @@ sealed class TrialCapture : Capture
                 return;
             }
         }
+        BeginCapture(previous, null);
+    }
+
+    void BeginCapture(IntPtr previous, TrialItem? item)
+    {
         StopMotion();
         source = previous == handle ? IntPtr.Zero : previous;
         GetWindowThreadProcessId(source, out sourceProcess);
-        SetText("");
+        if (item == null) SetText("");
+        else SetText(notes.Resume(item), item.Quote);
         PositionNearSource();
         // Make the editor live synchronously. No Loaded, timer or completion wait.
         bool animate = Animate;
         if (animate) { pane.Opacity = .68; move.Y = 5; }
         base.Open();
+        library?.UpdateQuick();
         if (IsActive) Keyboard.Focus(editor);
         if (animate)
         {
@@ -240,6 +415,7 @@ sealed class TrialCapture : Capture
         double opacity = pane.Opacity, y = move.Y;
         StopMotion();
         fading = true;
+        library?.UpdateQuick();
         int token = transition;
         void Finish()
         {

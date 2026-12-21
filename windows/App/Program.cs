@@ -77,7 +77,7 @@ partial class Capture : Window
         var handle = new WindowInteropHelper(this).EnsureHandle();
         HwndSource.FromHwnd(handle).AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
         {
-            if (msg == 0x312 && w == 1) { handled = true; Open(); }
+            if (msg == 0x312 && IsCaptureKey(w)) { handled = true; Open(); }
             if (msg == 0x10D) composing = true;
             if (msg == 0x10E) composing = false;
             return IntPtr.Zero;
@@ -168,6 +168,7 @@ partial class Capture : Window
         tray.ContextMenuStrip.Items.Add("退出", null, (_, _) =>
         {
             if (OwnedWindows.Count > 0) { Open(); return; }
+            if (!ReadyToQuit()) return;
             if (!Persist()) { Open(); return; }
             quitting = true;
             Application.Current.Shutdown();
@@ -182,6 +183,10 @@ partial class Capture : Window
         int flags = GetStyle(handle, ExtendedStyle);
         SetStyle(handle, ExtendedStyle, enable ? flags | transparent | NoActivate : flags & ~(transparent | NoActivate));
     }
+
+    protected virtual bool ReadyToQuit() => true;
+
+    protected virtual bool IsCaptureKey(IntPtr id) => id == 1;
 
     protected virtual void Open()
     {
