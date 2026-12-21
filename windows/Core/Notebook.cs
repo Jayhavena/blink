@@ -6,8 +6,10 @@ public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? D
         $"{DateTimeOffset.FromUnixTimeMilliseconds(CreatedAt).LocalDateTime:g}  {(DoneAt != null ? "已完成" : IsTodo ? "待办" : "灵感")}{(Excerpt != null || Review != null ? " · 仅本机" : "")}\n{Content}";
 }
 
-public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue = null, Thought[]? Thoughts = null, Guid DraftVersion = default, Guid? Scope = null);
-record DraftFile(Guid Version, string Text, bool Todo, Guid? Scope = null);
+public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue = null, Thought[]? Thoughts = null, Guid DraftVersion = default, Guid? Scope = null,
+    string DraftQuote = "", long? DeletedAt = null, LocalEdit? Revision = null, long? DraftAt = null);
+record DraftFile(Guid Version, string Text, bool Todo, Guid? Scope = null, string Quote = "", long? At = null);
+public record LocalEdit(string Body, string Quote, int Caret = 0);
 
 public partial class Notebook(string path, Guid? owner = null)
 {
@@ -32,7 +34,7 @@ public partial class Notebook(string path, Guid? owner = null)
             throw new InvalidDataException("本地数据与当前账号不匹配");
         state = state with { Scope = scope };
         return draft != null && draft.Version == state.DraftVersion
-            ? state with { Draft = draft.Text, Todo = draft.Todo } : state;
+            ? state with { Draft = draft.Text, Todo = draft.Todo, DraftQuote = draft.Quote, DraftAt = draft.At } : state;
     }
 
     static void Write<T>(string destination, T value)
@@ -52,13 +54,16 @@ public partial class Notebook(string path, Guid? owner = null)
         Data = next;
     }
 
-    public void Edit(string text, bool todo)
+    public void Edit(string text, bool todo) => Stage(text, todo, "", null);
+
+    void Stage(string text, bool todo, string quote, long? at)
     {
-        var next = Data with { Draft = text, Todo = todo };
+        var next = Data with { Draft = text, Todo = todo, DraftQuote = quote };
         if (next == Data) return;
+        next = next with { DraftAt = at };
         try
         {
-            Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo, Data.Scope));
+            Write(path + ".draft", new DraftFile(Data.DraftVersion, text, todo, Data.Scope, quote, at));
             Data = next;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
