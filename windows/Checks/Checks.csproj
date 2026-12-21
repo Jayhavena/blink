@@ -8,6 +8,8 @@
   <ItemGroup>
     <Compile Include="../Trial/TrialNotes.cs" />
     <Compile Include="../Trial/Hotkeys.cs" />
+    <Compile Include="../Trial/DesktopSettings.cs" />
+    <Compile Include="../Trial/Workbench.cs" />
     <ProjectReference Include="../Core/Core.csproj" />
   </ItemGroup>
 </Project>

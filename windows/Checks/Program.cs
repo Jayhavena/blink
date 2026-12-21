@@ -7,6 +7,7 @@ var dir = Directory.CreateTempSubdirectory();
 Recovery.Run(dir.FullName, Check);
 TrialChecks.Run(dir.FullName, Check);
 LibraryChecks.Run(dir.FullName, Check);
+WorkbenchChecks.Run(dir.FullName, Check);
 KeyChecks.Run(dir.FullName, Check);
 await SyncFaults.Run(dir.FullName, Check);
 var path = Path.Combine(dir.FullName, "local.json");
