@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Trial/TrialNotes.cs" />
+    <Compile Include="../Trial/Hotkeys.cs" />
     <ProjectReference Include="../Core/Core.csproj" />
   </ItemGroup>
 </Project>
