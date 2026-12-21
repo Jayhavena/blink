@@ -4,7 +4,6 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 public partial class LibraryWindow : Window
@@ -13,20 +12,77 @@ public partial class LibraryWindow : Window
     readonly Action<TrialItem?> capture;
     readonly Func<bool> quickVisible;
     readonly DispatcherTimer checkpoint = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    sealed record Hit(TrialItem Item, string Meta, string Preview, bool Revision);
+    internal readonly SettingsPane Settings;
+    readonly Action pageChanged;
+    internal bool OnSettings => SettingsHost.Visibility == Visibility.Visible;
+    internal bool Composing => composing;
+    bool narrow;
+    sealed record Summary(TrialItem Item, string Meta, string Preview, string Clip, bool Revision)
+    {
+        public Visibility HasQuote => VisibleIf(Clip.Length > 0);
+    }
+
+    sealed class Hit : ListBoxItem
+    {
+        internal readonly Grid Host = new();
+        internal readonly ContentPresenter Preview = new();
+        internal Summary Data => (Summary)Preview.Content;
+        internal TrialItem Item => Data.Item;
+        internal Hit(Summary data, DataTemplate template)
+        {
+            Update(data);
+            Preview.ContentTemplate = template;
+            Host.Children.Add(Preview);
+            Content = Host;
+        }
+        internal void Update(Summary data)
+        {
+            Preview.Content = data;
+            System.Windows.Automation.AutomationProperties.SetName(this, data.Meta + " " + data.Preview);
+        }
+    }
+
+    Hit? active;
+    bool clipOpen;
     Shelf shelf;
     TrialItem? selected;
     bool refreshing, editing, showRevision, composing, loading, queued;
     static Visibility VisibleIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
-    internal LibraryWindow(TrialNotes notes, Action<TrialItem?> capture, Func<bool> quickVisible)
+    internal LibraryWindow(TrialNotes notes, Action<TrialItem?> capture, Func<bool> quickVisible, SettingsPane settings, Action pageChanged)
     {
         this.notes = notes;
         this.capture = capture;
         this.quickVisible = quickVisible;
+        this.pageChanged = pageChanged;
+        Settings = settings;
         InitializeComponent();
-        Loaded += (_, _) => Search.Focus();
+        SettingsHost.Content = settings;
+        SizeChanged += (_, _) => ArrangeRail();
+        Loaded += (_, _) => { ArrangeRail(); if (!OnSettings) Search.Focus(); };
+        MenuToggle.Click += (_, _) => ShowRail(true);
+        HideMenu.Click += (_, _) => ShowRail(false);
+        Page.PreviewMouseDown += (_, e) =>
+        {
+            if (!narrow || RailPanel.Visibility != Visibility.Visible) return;
+            ShowRail(false);
+            e.Handled = true;
+        };
+        Preferences.Click += (_, _) => SetPage(true);
+        Back.Click += (_, _) => SetPage(false);
+        When.Click += (_, _) => CalendarRow.Visibility = VisibleIf(CalendarRow.Visibility != Visibility.Visible);
+        AllDays.Click += (_, _) => { Day.SelectedDate = null; Day.Text = ""; CalendarRow.Visibility = Visibility.Collapsed; };
+        Pending.Click += (_, _) =>
+        {
+            if (!Flush()) return;
+            editing = false;
+            selected = null;
+            Refresh();
+        };
+        More.Click += (_, _) => Options.Visibility = VisibleIf(Options.Visibility != Visibility.Visible);
+        Expand.Click += (_, _) => { clipOpen = !clipOpen; DisplayQuote(); };
         Activated += (_, _) => UpdateQuick();
+        Deactivated += (_, _) => Settings.StopRecording();
         Closing += (_, e) => { if (!Flush()) e.Cancel = true; };
         Closed += (_, _) => { checkpoint.Stop(); notes.Changed -= QueueRefresh; };
         notes.Changed += QueueRefresh;
@@ -46,6 +102,7 @@ public partial class LibraryWindow : Window
             Search.Clear();
             Day.SelectedDate = null;
             Day.Text = "";
+            CalendarRow.Visibility = Visibility.Collapsed;
             refreshing = false;
             Filter();
             Search.Focus();
@@ -68,6 +125,12 @@ public partial class LibraryWindow : Window
         Quick.Click += (_, _) => { if (Flush()) capture(null); };
         CopyBody.Click += (_, _) => Copy(Body.Text, "正文");
         CopyQuote.Click += (_, _) => Copy(Quote.Text, "摘录");
+        Compare.Click += (_, _) =>
+        {
+            bool open = !OriginalPanel.IsVisible;
+            OriginalPanel.Visibility = VisibleIf(open);
+            Compare.Content = open ? "隐藏原文" : "查看原文";
+        };
         Versions.Click += (_, _) =>
         {
             if (!Flush() || selected == null) return;
@@ -75,14 +138,13 @@ public partial class LibraryWindow : Window
             editing = false;
             Render();
         };
+        Primary.PreviewMouseLeftButtonDown += (_, e) => { if (composing) e.Handled = true; };
         Primary.Click += (_, _) => Act();
         Discard.Click += (_, _) =>
         {
             if (selected == null || !Confirm("放弃这条记录的未保存修改？已存内容不变。")) return;
             if (!Attempt(() => selected.Book.StageRevision(null))) return;
-            editing = false;
-            Refresh();
-            Feedback("已恢复已存内容。");
+            FinishChange("已恢复已存内容。");
         };
         Delete.Click += (_, _) =>
         {
@@ -102,9 +164,45 @@ public partial class LibraryWindow : Window
         Refresh(autoDraft: true);
     }
 
+    void ArrangeRail()
+    {
+        bool compact = ActualWidth <= 640;
+        if (compact == narrow && HideMenu.Visibility == VisibleIf(compact)) return;
+        narrow = compact;
+        RailWidth.Width = new GridLength(narrow ? 0 : 176);
+        Grid.SetColumn(RailPanel, narrow ? 1 : 0);
+        HideMenu.Visibility = MenuToggle.Visibility = VisibleIf(narrow);
+        Page.Margin = narrow ? new Thickness(10, 12, 10, 4) : new Thickness(26, 17, 26, 8);
+        Placeholder.Text = narrow ? "搜索" : "搜索记录和摘录     Ctrl + F";
+        ShowRail(false);
+        UpdateQuick();
+    }
+
+    void ShowRail(bool open)
+    {
+        RailPanel.Visibility = VisibleIf(!narrow || open);
+        if (open) Records.Focus();
+    }
+
+    internal void SetPage(bool settings)
+    {
+        ShowRail(false);
+        if (settings == OnSettings || !Flush()) return;
+        Settings.CancelRecording();
+        SettingsHost.Visibility = Back.Visibility = VisibleIf(settings);
+        FindBar.Visibility = When.Visibility = Quick.Visibility = Feed.Visibility = VisibleIf(!settings);
+        UpdateLabels();
+        pageChanged();
+        if (settings) Settings.Record.Focus();
+        else if (editing) Body.Focus();
+        else Search.Focus();
+    }
+
     void Edited(object sender, TextChangedEventArgs e)
     {
         if (!editing || loading) return;
+        if (sender == Quote) CopyQuote.Visibility = VisibleIf(Quote.Text.Length != 0);
+        Version.Text = "编辑中";
         checkpoint.Stop();
         checkpoint.Start();
     }
@@ -116,24 +214,37 @@ public partial class LibraryWindow : Window
         checkpoint.Stop();
         var change = new LocalEdit(Body.Text, Quote.Text, Body.CaretIndex);
         if (!Attempt(() => selected.Book.StageRevision(change))) return false;
-        Feedback(selected.Edit != null ? "修改已暂存，保存后才替换原文。" : "已与保存内容一致。");
+        Version.Text = selected.Edit != null ? "修改已暂存" : "与原文相同";
+        UpdatePreview();
+        Feedback("Ctrl + S 保存修改");
         return true;
     }
 
     void OnKeys(object sender, KeyEventArgs e)
     {
         if (composing || e.Key == Key.ImeProcessed) return;
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F) { Search.Focus(); Search.SelectAll(); }
+        if (narrow && RailPanel.IsVisible && e.Key == Key.Escape)
+        {
+            ShowRail(false);
+            MenuToggle.Focus();
+            e.Handled = true;
+            return;
+        }
+        if (OnSettings) return;
+        if (e.Key == Key.Escape && Options.IsVisible) Options.Visibility = Visibility.Collapsed;
+        else if (e.Key == Key.Escape && editing) { if (!e.IsRepeat && Flush()) FinishChange("已收起。修改稿随原条保留。"); }
+        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F) { Search.Focus(); Search.SelectAll(); }
         else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.S && editing) { if (!e.IsRepeat) Act(); }
-        else if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.C &&
-                 Keyboard.FocusedElement is TextBox box && box.SelectionLength == 0) { }
         else if (Search.IsKeyboardFocused && e.Key is Key.Up or Key.Down && Results.Items.Count > 0)
         {
             Results.SelectedIndex = Math.Clamp(Results.SelectedIndex + (e.Key == Key.Up ? -1 : 1), 0, Results.Items.Count - 1);
             Results.ScrollIntoView(Results.SelectedItem);
         }
-        else if ((Search.IsKeyboardFocused || Results.IsKeyboardFocusWithin) && e.Key == Key.Enter && selected != null)
-            (Body.Text.Length > 0 ? Body : Quote).Focus();
+        else if ((Search.IsKeyboardFocused || Keyboard.FocusedElement is Hit) && e.Key == Key.Enter && selected != null)
+        {
+            if (Body.Text.Length > 0) Body.Focus();
+            else { clipOpen = true; DisplayQuote(); Quote.Focus(); }
+        }
         else if (e.Key == Key.Escape && Search.IsKeyboardFocused && Search.Text.Length > 0) Search.Clear();
         else return;
         e.Handled = true;
@@ -150,6 +261,9 @@ public partial class LibraryWindow : Window
     {
         if (!Flush()) return;
         editing = false;
+        ShowRail(false);
+        if (OnSettings) SetPage(false);
+        if (next != shelf) selected = null;
         shelf = next;
         Refresh();
     }
@@ -166,7 +280,36 @@ public partial class LibraryWindow : Window
         }, DispatcherPriority.Background);
     }
 
-    internal void UpdateQuick() => Quick.Content = quickVisible() ? "回到速记" : "新建速记";
+    internal void UpdateQuick() => Quick.Content = quickVisible() ? "回到速记" : "＋ 新记";
+
+    void UpdateLabels()
+    {
+        var buttons = new[] { Records, Drafts, Trash, Preferences };
+        for (int i = 0; i < buttons.Length; i++)
+            buttons[i].Style = (Style)FindResource(i == (OnSettings ? 3 : (int)shelf) ? "Active" : "Quiet");
+        Heading.Text = OnSettings ? "设置" : shelf == Shelf.Drafts ? "草稿" :
+            shelf == Shelf.Trash ? "最近删除" : Search.Text.Length > 0 ? "搜索结果" : "我的记录";
+        Title = "Blink · " + Heading.Text;
+        When.Content = Day.SelectedDate?.ToString("MM-dd") ?? "日期";
+        Clear.Visibility = VisibleIf(Search.Text.Length > 0 || Day.SelectedDate != null);
+    }
+
+    Summary Describe(TrialItem item, string[] words)
+    {
+        bool revision = !item.Matches(words, false) && item.Matches(words, true);
+        string tag = item == notes.Current ? "速记中" : item.Draft ? "草稿" :
+            revision ? "命中修改稿" : item.Edit != null ? "有修改稿" : "";
+        string body = revision ? item.Edit!.Body : item.Body;
+        string quote = revision ? item.Edit!.Quote : item.Quote;
+        return new(item, $"{item.Date:yyyy-MM-dd  HH:mm}     {tag}",
+            Workbench.Preview(body, words, 130), Workbench.Preview(quote, words, 72), revision);
+    }
+
+    void UpdatePreview()
+    {
+        if (active == null) return;
+        active.Update(Describe(active.Item, TrialNotes.Words(Search.Text)));
+    }
 
     void Refresh(bool autoDraft = false, bool passive = false)
     {
@@ -179,47 +322,82 @@ public partial class LibraryWindow : Window
             if (sets[0].Length == 0 && sets[1].Length > 0) shelf = Shelf.Drafts;
             else if (sets[1].Length == 0 && sets[0].Length > 0) shelf = Shelf.Saved;
         }
-        var buttons = new[] { Records, Drafts, Trash };
-        string[] names = ["记录", "草稿", "最近删除"];
-        for (int i = 0; i < buttons.Length; i++)
+        RecordsCount.Text = sets[0].Length.ToString();
+        DraftsCount.Text = sets[1].Length.ToString();
+        TrashCount.Text = sets[2].Length.ToString();
+        UpdateLabels();
+        var matches = sets[(int)shelf];
+        if (passive && shelf == Shelf.Saved && Results.Items.Count > 0)
         {
-            buttons[i].Content = $"{names[i]} {sets[i].Length}";
-            buttons[i].Style = (Style)FindResource(i == (int)shelf ? (object)"Primary" : typeof(Button));
+            // Keep scroll position, text selection and live edits intact while capturing elsewhere.
+            int count = Workbench.NewMatches(matches, Results.Items.Cast<Hit>().Select(h => h.Item));
+            if (count > 0)
+            {
+                Pending.Content = $"{count} 条新匹配，点此查看";
+                Pending.Visibility = Visibility.Visible;
+            }
+            return;
         }
-        var hits = sets[(int)shelf].Select(item =>
-        {
-            bool original = item.Matches(words, false), changed = item.Matches(words, true);
-            string tag = item == notes.Current ? "速记中" : item.Draft ? "草稿" :
-                !original ? "命中修改稿" : item.Edit == null ? "记录" :
-                changed && words.Length > 0 ? "两版命中" : words.Length > 0 ? "命中已存" : "有修改稿";
-            return new Hit(item, $"{item.Date:yyyy-MM-dd  HH:mm}    {tag}", item.Snippet(words, !original), !original);
-        }).ToArray();
-        // Don't disturb the list's scroll position when the other shelf changes.
-        if (passive && Results.Items.OfType<Hit>().SequenceEqual(hits)) return;
-        // A background save must never replace an editor or take focus.
-        if (passive && editing && !hits.Any(x => x.Item == selected)) return;
+        var data = matches.Select(item => Describe(item, words)).ToArray();
+        if (passive && Results.Items.Cast<Hit>().Select(h => h.Data).SequenceEqual(data)) return;
+        Pending.Visibility = Visibility.Collapsed;
+        var template = (DataTemplate)FindResource("Row");
+        var hits = data.Select(summary => new Hit(summary, template)).ToArray();
         var hit = hits.FirstOrDefault(x => x.Item == selected) ?? hits.FirstOrDefault();
         refreshing = true;
         Results.ItemsSource = hits;
         Results.SelectedItem = hit;
-        if (hit != null) Results.ScrollIntoView(hit);
         refreshing = false;
-        if (passive && hit != null && selected == hit.Item && !selected.Draft) return;
         Preview(hit);
+        if (hit != null) Results.ScrollIntoView(hit);
     }
 
     void Preview(Hit? hit)
     {
+        if (active != null) active.Preview.Visibility = Visibility.Visible;
+        if (Details.Parent is Panel previous) previous.Children.Remove(Details);
+        active = hit;
+        if (hit != null)
+        {
+            hit.Preview.Visibility = Visibility.Collapsed;
+            hit.Host.Children.Add(Details);
+        }
+        else Parking.Children.Add(Details);
         editing = false;
         selected = hit?.Item;
-        showRevision = hit?.Revision == true;
+        showRevision = hit?.Data.Revision == true;
+        clipOpen = selected != null && (string.IsNullOrWhiteSpace(showRevision ? selected.Edit!.Body : selected.Body)
+            || TrialNotes.Words(Search.Text).Any(word => (showRevision ? selected.Edit!.Quote : selected.Quote)
+                .Contains(word, StringComparison.OrdinalIgnoreCase)));
         Render();
+    }
+
+    void DisplayQuote()
+    {
+        bool present = Quote.Text.Length > 0;
+        QuoteBar.Visibility = VisibleIf(editing || present);
+        Quote.Visibility = VisibleIf(editing || (present && clipOpen));
+        CopyQuote.Visibility = VisibleIf(present);
+        Expand.IsEnabled = !editing;
+        string sample = Workbench.Preview(Quote.Text, TrialNotes.Words(Search.Text), 12);
+        Expand.Content = editing ? "摘录" : clipOpen ? "收起摘录" : "展开摘录   " + sample;
+    }
+
+    void FinishChange(string message)
+    {
+        editing = showRevision = false;
+        UpdatePreview();
+        Render();
+        bool matches = selected!.Matches(TrialNotes.Words(Search.Text), false) ||
+            selected.Matches(TrialNotes.Words(Search.Text), true);
+        Feedback(matches ? message : message + " 已不匹配，下次筛选时移出。");
+
     }
 
     void Render()
     {
         var item = selected;
-        Stamp.Text = item == null ? "" : $"{item.Date:yyyy-MM-dd  HH:mm}  ·  {(item.Draft ? "草稿" : "记录")}";
+        Stamp.Text = item == null ? "" : $"{item.Date:yyyy-MM-dd  HH:mm}  ·  {(item == notes.Current ? "速记中" : item.Draft ? "草稿" : "记录")}";
         Details.Visibility = VisibleIf(item != null);
         Empty.Visibility = VisibleIf(item == null);
         Feedback("");
@@ -238,22 +416,44 @@ public partial class LibraryWindow : Window
         Quote.Text = edit?.Quote ?? item.Quote;
         Body.IsUndoEnabled = Quote.IsUndoEnabled = true;
         loading = false;
-        Body.ScrollToHome();
-        Quote.ScrollToHome();
-        bool withQuote = editing || Quote.Text.Length > 0;
-        QuoteBar.Visibility = Quote.Visibility = VisibleIf(withQuote);
-        QuoteHeight.Height = withQuote ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        VersionBar.Visibility = VisibleIf(item.Edit != null || editing);
-        Version.Text = editing ? "编辑中" : showRevision ? "修改稿 · 未保存" : "已存内容 · 另有修改稿";
-        Versions.Content = editing || showRevision ? "看已存内容" : "看修改稿";
+        void Reveal(TextBox box)
+        {
+            box.ScrollToHome();
+            if (editing) return;
+            int start = Workbench.FirstHit(box.Text, TrialNotes.Words(Search.Text));
+            if (start < 0) return;
+            string original = box.Text;
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (editing || !box.IsVisible || box.Text != original || box.SelectionLength > 0) return;
+                int line = box.GetLineIndexFromCharacterIndex(start);
+                if (line >= 0) box.ScrollToLine(line);
+            }, DispatcherPriority.Loaded);
+        }
+        Reveal(Body);
+        Reveal(Quote);
+        DisplayQuote();
+        OriginalPanel.Visibility = Visibility.Collapsed;
+        Compare.Visibility = VisibleIf(editing);
+        Compare.Content = "查看原文";
+        Original.Text = editing ? item.Body + (item.Quote.Length > 0 ? "\r\n摘录 · " + item.Quote : "") : "";
+        Options.Visibility = Visibility.Collapsed;
+        Versions.Visibility = VisibleIf(item.Edit != null || editing);
+        Version.Text = editing ? "编辑中" : showRevision ? "修改稿 · 未保存" : item.Edit != null ? "有修改稿" : "";
+        Versions.Content = editing ? "收起" : showRevision ? "查看原文" : "看修改稿";
         Primary.Content = trash ? "恢复" : item.Draft ? item == notes.Current ? "回到速记" : "续写" :
-            editing ? "保存修改   Ctrl + S" : item.Edit == null ? "编辑" : "继续编辑";
+            editing ? "保存修改" : item.Edit == null ? "编辑" : "续改";
         Delete.Content = trash ? "彻底删除" : "删除";
         Delete.Visibility = VisibleIf(!editing && item != notes.Current);
         Discard.Visibility = VisibleIf(!trash && (editing || item.Edit != null));
+        More.Visibility = VisibleIf(Delete.Visibility == Visibility.Visible || Discard.Visibility == Visibility.Visible);
+        Body.Visibility = VisibleIf(editing || Body.Text.Length > 0);
+        CopyBody.Visibility = VisibleIf(editing || Body.Text.Length > 0);
+        CopyBody.Content = showRevision || editing ? "复制修改稿" : "复制正文";
         CopyBody.IsEnabled = editing || Body.Text.Length != 0;
         if (editing)
         {
+            Feedback("Ctrl + S 保存修改");
             Body.Focus();
             Body.CaretIndex = Math.Clamp(edit?.Caret ?? Body.Text.Length, 0, Body.Text.Length);
         }
@@ -274,9 +474,8 @@ public partial class LibraryWindow : Window
         else
         {
             if (!Flush() || !Attempt(item.Book.ApplyRevision)) return;
-            editing = false;
-            Refresh();
-            Feedback("修改已保存。");
+            FinishChange("已保存修改。");
+            Version.Text = "已保存修改";
         }
     }
 
@@ -303,6 +502,6 @@ public partial class LibraryWindow : Window
     void Feedback(string text, bool error = false)
     {
         Status.Text = text;
-        Status.Foreground = error ? Brushes.Firebrick : Brushes.DarkSlateGray;
+        Status.SetResourceReference(TextBlock.ForegroundProperty, error ? "Danger" : "Muted");
     }
 }

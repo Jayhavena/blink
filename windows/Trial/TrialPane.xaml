@@ -1,12 +1,12 @@
 <UserControl x:Class="TrialPane"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="#202B29"
+    FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}"
     UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
     <UserControl.Resources>
         <Style TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="#41605A"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Padding" Value="9,4"/>
             <Setter Property="Template">
@@ -19,10 +19,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Face" Property="BorderBrush" Value="#8EABA5"/>
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Stroke}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Face" Property="BorderBrush" Value="#0D8071"/>
+                                <Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Face" Property="Opacity" Value=".72"/>
@@ -36,7 +36,7 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Border Background="White" BorderBrush="#C3CFCC" BorderThickness="1" CornerRadius="13" Margin="14,10,14,18">
+    <Border Background="{DynamicResource Paper}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="13" Margin="14,10,14,18">
         <Border.Effect>
             <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity=".17" Color="#182F2B"/>
         </Border.Effect>
@@ -54,42 +54,45 @@
                 <Button x:Name="Hotkey" DockPanel.Dock="Right" Content="设置快捷键" Height="28" Margin="0,0,3,0" ToolTip="设置唤起快捷键"/>
                 <Button x:Name="Library" DockPanel.Dock="Right" Content="我的记录" Height="28" ToolTip="查记录、续写草稿或恢复删除内容"/>
                 <StackPanel x:Name="Grip" Orientation="Horizontal" Background="Transparent" VerticalAlignment="Stretch">
-                    <TextBlock Text="Blink" Margin="10,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold"
-                               FontSize="15" Foreground="#006A5A"/>
-                    <TextBlock Text="试玩" Foreground="#65746F" VerticalAlignment="Center"/>
+                    <Image Source="Blink.ico" Width="19" Height="19" Margin="9,0,0,0"/>
+                    <TextBlock Text="速记" Margin="8,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                               FontSize="15" Foreground="{DynamicResource Accent}"/>
+
                 </StackPanel>
             </DockPanel>
-            <Grid x:Name="InputArea" Grid.Row="1" Margin="16,7,12,8">
+            <Border Grid.Row="1" Margin="14,4,14,9" Background="{DynamicResource Field}" CornerRadius="5" BorderThickness="0,0,0,2" BorderBrush="{DynamicResource Accent}" Padding="6,6">
+            <Grid x:Name="InputArea">
                 <TextBlock x:Name="Hint" Text="记一句…" Margin="5,1" FontSize="19"
-                           Foreground="#77847F" IsHitTestVisible="False"/>
+                           Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
             </Grid>
+            </Border>
             <TextBox x:Name="FullQuote" Grid.Row="2" Margin="20,0,20,8" Padding="8,6" IsReadOnly="True"
                      TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Height="96" Visibility="Collapsed"
-                     Background="#F2F7F5" Foreground="#35534D" BorderThickness="0" AutomationProperties.Name="摘录全文"/>
+                     Background="{DynamicResource Field}" Foreground="{DynamicResource Muted}" BorderThickness="0" AutomationProperties.Name="摘录全文"/>
             <DockPanel x:Name="Notice" Grid.Row="3" Margin="20,0,14,6" Visibility="Collapsed" Height="42">
                 <Button x:Name="Backup" Content="复制全部" DockPanel.Dock="Right" VerticalAlignment="Center"/>
-                <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="#A33220"
+                <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="{DynamicResource Danger}"
                            VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
-            <Border Grid.Row="4" Background="#F5F8F7" CornerRadius="0,0,12,12" Padding="12,0,14,0">
+            <Border Grid.Row="4" Background="{DynamicResource Field}" CornerRadius="0,0,12,12" Padding="12,0,14,0">
                 <DockPanel LastChildFill="True">
-                    <Button x:Name="Submit" DockPanel.Dock="Right" Content="保存" Background="#006C5B"
-                            Foreground="White" FontWeight="SemiBold" Width="70" Height="32" IsEnabled="False"/>
+                    <Button x:Name="Submit" DockPanel.Dock="Right" Content="保存" Background="{DynamicResource Accent}"
+                            Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold" Width="70" Height="32" IsEnabled="False"/>
                     <TextBlock DockPanel.Dock="Right" Text="Ctrl + Enter" VerticalAlignment="Center"
-                               Foreground="#52615E" Margin="8,0,12,0"/>
+                               Foreground="{DynamicResource Muted}" Margin="8,0,12,0"/>
                     <Grid>
                         <StackPanel x:Name="AttachRow" Orientation="Horizontal">
                             <Button x:Name="Attach" Content="＋ 粘贴为摘录" Padding="7,4" Height="30"
                                     ToolTip="只在点击时读取剪贴板文字，Ctrl + V 仍粘入正文"/>
                             <Button x:Name="Resume" Content="继续上次    Alt + R" Height="30"
-                                    Foreground="#006C5B" Visibility="Collapsed"/>
+                                    Foreground="{DynamicResource Accent}" Visibility="Collapsed"/>
                             <TextBlock x:Name="Help" Text="Esc  收起留稿" Margin="12,0,0,0"
-                                       Foreground="#596963" VerticalAlignment="Center"/>
+                                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                         </StackPanel>
                         <DockPanel x:Name="QuoteRow" Visibility="Collapsed" VerticalAlignment="Center">
                             <Button x:Name="Remove" DockPanel.Dock="Right" Content="移除" Padding="6,4"/>
                             <Button x:Name="Replace" DockPanel.Dock="Right" Content="替换" Padding="6,4"/>
-                            <Button x:Name="Expand" Padding="6,4" Background="#E0EEE9" ToolTip="展开或收起摘录原文">
+                            <Button x:Name="Expand" Padding="6,4" Background="{DynamicResource Selection}" ToolTip="展开或收起摘录原文">
                                 <TextBlock x:Name="Summary" TextTrimming="CharacterEllipsis" MaxWidth="135"/>
                             </Button>
                         </DockPanel>

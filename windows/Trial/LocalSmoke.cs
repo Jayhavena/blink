@@ -14,7 +14,7 @@ sealed partial class TrialCapture
         try
         {
             var window = new TrialCapture(dir.FullName);
-            window.motion.Checked = false;
+            if (!window.SaveSettings(new(Animation: false))) return 17;
             void Pump() => app.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             void Click(Button button)
             {
@@ -25,12 +25,25 @@ sealed partial class TrialCapture
             window.Open();
             Pump();
             Click(window.pane.Hotkey);
-            if (window.settings is not { IsVisible: true } || window.keys.ActiveId != 0) return 2;
-            window.settings.Close();
+            var list = window.library!;
+            if (!list.OnSettings || !list.Settings.IsVisible || window.keys.ActiveId != 0) return 2;
+            Click(list.Settings.Dark);
+            if (DesktopSettings.Read(dir.FullName).Theme != Appearance.Dark) return 10;
+            Click(list.Settings.Light);
+            Click(list.Back);
+            list.Width = 368;
+            Pump();
+            if (list.RailPanel.IsVisible || !list.MenuToggle.IsVisible) return 11;
+            Click(list.MenuToggle);
+            Click(list.Records);
+            if (list.RailPanel.IsVisible) return 12;
+            list.Width = 904;
+            Pump();
+            Click(list.Quick);
             window.editor.Text = "订单";
             window.ChangeQuote("请求超时");
             Click(window.pane.Library);
-            var list = window.library!;
+            if (window.library != list) return 13;
             Click(list.Drafts);
             if (list.Results.Items.Count != 1 || list.Quote.Text != "请求超时") return 3;
             Click(list.Quick);
@@ -49,11 +62,27 @@ sealed partial class TrialCapture
             Click(list.Primary);
             list.Body.Text = "订单更新";
             Click(list.Primary);
+            Click(list.More);
             Click(list.Delete);
             Click(list.Trash);
             Click(list.Primary);
             Click(list.Records);
             if (list.Body.Text != "订单更新" || list.Results.Items.Count != 1) return 8;
+            Click(list.Primary);
+            list.Body.Text = "订单新修改";
+            Click(list.Compare);
+            if (!list.OriginalPanel.IsVisible || !list.Original.Text.Contains("订单更新")) return 18;
+            Click(list.Compare);
+            Click(list.Preferences);
+            Click(list.Settings.Dark);
+            Click(list.Back);
+            if (list.Body.Text != "订单新修改" || list.Body.IsReadOnly) return 14;
+            Click(list.Quick);
+            window.editor.Text = "订单超时第二条";
+            Click(window.pane.Submit);
+            if (!list.Pending.IsVisible || list.Results.Items.Count != 1 || list.Body.Text != "订单新修改") return 15;
+            Click(list.Pending);
+            if (list.Results.Items.Count != 2) return 16;
             list.Close();
             var restored = new TrialNotes(dir.FullName);
             return restored.Find(Shelf.Saved, ["订单更新", "超时"]).Length == 1 && !restored.CanResume ? 0 : 9;

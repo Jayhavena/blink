@@ -2,16 +2,42 @@ using System;
 using System.Windows;
 using System.Windows.Input;
 
-public partial class KeyWindow : Window
+public partial class SettingsPane : System.Windows.Controls.UserControl
 {
     readonly Hotkeys keys;
+    DesktopSettings current = new();
+    internal void Sync(DesktopSettings value)
+    {
+        current = value;
+        Animation.IsChecked = current.Animation;
+        var buttons = new[] { Follow, Light, Dark };
+        for (int i = 0; i < buttons.Length; i++)
+            buttons[i].Style = (Style)FindResource(i == (int)value.Theme ? "Active" : (object)typeof(System.Windows.Controls.Button));
+    }
+
+    internal void CancelRecording() => Reset("快捷键只用于唤起速记。Esc 取消录入。");
+
+    internal void StopRecording()
+    {
+        if (recording) CancelRecording();
+    }
+
     Chord? candidate;
     bool recording;
 
-    internal KeyWindow(Hotkeys keys, Action refresh)
+    internal SettingsPane(Hotkeys keys, Action refresh, Func<DesktopSettings, bool> save)
     {
         InitializeComponent();
         this.keys = keys;
+        void Store(DesktopSettings value)
+        {
+            Problem.Text = save(value) ? "" : "偏好未保存，请检查磁盘权限。";
+            Sync(current);
+        }
+        Follow.Click += (_, _) => Store(current with { Theme = Appearance.System });
+        Light.Click += (_, _) => Store(current with { Theme = Appearance.Light });
+        Dark.Click += (_, _) => Store(current with { Theme = Appearance.Dark });
+        Animation.Click += (_, _) => Store(current with { Animation = Animation.IsChecked == true });
         Reset("按 Ctrl 或 Alt 加字母、数字或功能键。录入后点击启用，Esc 取消录入。");
         Record.Click += (_, _) =>
         {
@@ -24,10 +50,10 @@ public partial class KeyWindow : Window
         };
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape)
+            if (e.Key == Key.Escape && (recording || candidate != null))
             {
                 e.Handled = true;
-                if (recording || candidate != null) Reset("已经取消录入。"); else Close();
+                Reset("已经取消录入。");
                 return;
             }
             if (!recording) return;
@@ -51,11 +77,11 @@ public partial class KeyWindow : Window
         }
         Apply.Click += (_, _) =>
         {
-            if (candidate != null) Result(keys.Change(candidate), "已启用。切到 Edge 或 IDEA 试按，关闭本窗后仍有效。");
+            if (candidate != null) Result(keys.Change(candidate), "已启用。切到 Edge 或 IDEA 试按，离开设置后仍有效。");
         };
         Disable.Click += (_, _) => Result(keys.Change(null), "已停用快捷键，单击托盘图标即可速记。");
         Undo.Click += (_, _) => Result(keys.Undo(), "已恢复上一次设置。");
-        Deactivated += (_, _) => { if (recording) Reset("已经取消录入。"); };
+        Record.LostKeyboardFocus += (_, _) => { if (recording) Reset("已经取消录入。"); };
     }
 
     void Reset(string message)

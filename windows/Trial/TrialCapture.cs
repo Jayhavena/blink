@@ -32,19 +32,47 @@ sealed partial class TrialCapture : Capture
     readonly Hotkeys keys;
     readonly DispatcherTimer draftTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     LibraryWindow? library;
-    KeyWindow? settings;
+    readonly string directory;
+    DesktopSettings preferences;
+    readonly System.Drawing.Icon appIcon;
+    bool pendingTheme;
     string quote = "";
     bool loading, expanded, failed;
     readonly Forms.ToolStripMenuItem fail = new("模拟下一次保存失败") { CheckOnClick = true };
     readonly IntPtr handle;
     IntPtr source;
     uint sourceProcess;
-    bool fading, saving;
+    bool fading, saving, paused;
+    bool QuickOpen => paused || (IsVisible && !fading);
     int transition;
     bool Animate => motion.Checked && SystemParameters.ClientAreaAnimation;
 
     TrialCapture(string folder) : base(folder, trial: true)
     {
+        directory = folder;
+        preferences = DesktopSettings.Read(folder);
+        motion.Checked = preferences.Animation;
+        var iconUri = new Uri("pack://application:,,,/Blink.ico");
+        using (var source = Application.GetResourceStream(iconUri).Stream)
+        using (var icon = new System.Drawing.Icon(source, Forms.SystemInformation.SmallIconSize))
+            appIcon = (System.Drawing.Icon)icon.Clone();
+        tray.Icon = appIcon;
+        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(iconUri);
+        ApplyAppearance();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += SystemChanged;
+        Application.Current.Exit += (_, _) =>
+        {
+            Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemChanged;
+            appIcon.Dispose();
+        };
+        motion.Click += (_, _) =>
+        {
+            if (!SaveSettings(preferences with { Animation = motion.Checked }))
+            {
+                motion.Checked = preferences.Animation;
+                tray.ShowBalloonTip(2000, Title, "动画偏好未保存。", Forms.ToolTipIcon.Warning);
+            }
+        };
         notes = new TrialNotes(folder);
         handle = new WindowInteropHelper(this).Handle;
         Title = "Blink 速记 · 试玩";
@@ -62,8 +90,8 @@ sealed partial class TrialCapture : Capture
         editor.Padding = new Thickness(3, 1, 3, 0);
         editor.FontSize = 19;
         editor.Background = Brushes.Transparent;
-        editor.Foreground = pane.Foreground;
-        editor.CaretBrush = Brushes.Teal;
+        editor.SetResourceReference(ForegroundProperty, "Ink");
+        editor.SetResourceReference(System.Windows.Controls.Primitives.TextBoxBase.CaretBrushProperty, "Accent");
         editor.FocusVisualStyle = null;
         System.Windows.Automation.AutomationProperties.SetName(editor, "速记正文");
         pane.InputArea.Children.Add(editor);
@@ -149,30 +177,51 @@ sealed partial class TrialCapture : Capture
     void UpdateKey()
     {
         pane.Hotkey.Content = keys.Label;
-        key.Text = "设置快捷键…" + (keys.Configured == null ? "" : "    " + keys.Label);
-        undo.Enabled = keys.HasUndo && settings == null;
+        key.Text = "设置…" + (keys.Configured == null ? "" : "    " + keys.Label);
+        undo.Enabled = keys.HasUndo && library?.OnSettings != true;
     }
 
-    void OpenSettings()
+    void SystemChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e)
     {
-        if (settings == null)
-        {
-            settings = new KeyWindow(keys, UpdateKey);
-            settings.Closed += (_, _) => { settings = null; UpdateKey(); };
-            UpdateKey();
-        }
-        settings.Show();
-        settings.Activate();
+        if (!Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(ApplyAppearance);
     }
+
+    void ApplyAppearance()
+    {
+        if (composing || library?.Composing == true)
+        {
+            if (pendingTheme) return;
+            pendingTheme = true;
+            var retry = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            retry.Tick += (_, _) => { retry.Stop(); pendingTheme = false; ApplyAppearance(); };
+            retry.Start();
+            return;
+        }
+        DesktopTheme.Apply(preferences.Theme, tray.ContextMenuStrip!);
+    }
+
+    bool SaveSettings(DesktopSettings next)
+    {
+        try { next.Write(directory); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        bool recolor = next.Theme != preferences.Theme;
+        preferences = next;
+        motion.Checked = next.Animation;
+        library?.Settings.Sync(next);
+        if (recolor) ApplyAppearance();
+        return true;
+    }
+
+    void OpenSettings() => OpenLibrary(true);
 
     protected override bool ReadyToQuit()
     {
-        if (library?.Flush() != false) return true;
-        library.Activate();
-        return false;
+        if (library?.Flush() == false) { library.Activate(); return false; }
+        if (paused && !Persist()) { RestoreQuick(); return false; }
+        return true;
     }
 
-    void OpenLibrary()
+    void OpenLibrary(bool settings = false)
     {
         if (IsVisible && !fading && (composing || !Checkpoint()))
         {
@@ -182,24 +231,46 @@ sealed partial class TrialCapture : Capture
         }
         if (library == null)
         {
-            library = new LibraryWindow(notes, FromLibrary, () => IsVisible && !fading);
-            library.Closed += (_, _) => library = null;
+            var panel = new SettingsPane(keys, UpdateKey, SaveSettings);
+            panel.Sync(preferences);
+            library = new LibraryWindow(notes, FromLibrary, () => QuickOpen, panel, UpdateKey) { Icon = Icon };
+            library.Closed += (_, _) =>
+            {
+                library = null;
+                UpdateKey();
+                if (paused && !Dispatcher.HasShutdownStarted) RestoreQuick();
+            };
         }
+        library.SetPage(settings);
         library.Show();
         if (library.WindowState == WindowState.Minimized) library.WindowState = WindowState.Normal;
         library.Activate();
+        if (IsVisible && !fading && library.IsActive)
+        {
+            draftTimer.Stop();
+            paused = true;
+            Hide();
+        }
+    }
+
+    void RestoreQuick()
+    {
+        paused = false;
+        StopMotion();
+        base.Open();
+        editor.Focus();
+        library?.UpdateQuick();
     }
 
     void FromLibrary(TrialItem? item)
     {
-        if (IsVisible && !fading && (item == null || item == notes.Current))
+        if (QuickOpen && (item == null || item == notes.Current))
         {
-            Activate();
-            editor.Focus();
+            RestoreQuick();
             return;
         }
         if (item != null && (item.Shelf != Shelf.Drafts || item == notes.Current)) return;
-        if (IsVisible && !fading && !Persist()) { Activate(); editor.Focus(); return; }
+        if (QuickOpen && !Persist()) { RestoreQuick(); return; }
         BeginCapture(GetForegroundWindow(), item);
     }
 
@@ -306,10 +377,15 @@ sealed partial class TrialCapture : Capture
 
     protected override bool Persist()
     {
-        if (fading || !IsVisible) return true;
+        if (!QuickOpen) return true;
         if (composing || saving) return false;
         draftTimer.Stop();
-        try { notes.Park(editor.Text, quote); return true; }
+        try
+        {
+            notes.Park(editor.Text, quote);
+            paused = false;
+            return true;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             UpdateActions("草稿未写入，请保留窗口或复制备份。");
@@ -344,12 +420,12 @@ sealed partial class TrialCapture : Capture
     protected override void Open()
     {
         IntPtr previous = GetForegroundWindow();
-        if (IsVisible && !fading)
+        if (paused && library?.IsActive == true) { RestoreQuick(); return; }
+        if (QuickOpen)
         {
             if (previous == handle || composing || saving || !Persist())
             {
-                Activate();
-                editor.Focus();
+                RestoreQuick();
                 return;
             }
         }
@@ -358,6 +434,7 @@ sealed partial class TrialCapture : Capture
 
     void BeginCapture(IntPtr previous, TrialItem? item)
     {
+        paused = false;
         StopMotion();
         source = previous == handle ? IntPtr.Zero : previous;
         GetWindowThreadProcessId(source, out sourceProcess);
@@ -378,9 +455,21 @@ sealed partial class TrialCapture : Capture
         else { pane.Opacity = 1; move.Y = 0; }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    struct BoundsRect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out BoundsRect rect);
+
     void PositionNearSource()
     {
         var area = Forms.Screen.FromHandle(source).WorkingArea;
+        // Keep the reference pane unobscured when the originating editor is snapped.
+        if (source != IntPtr.Zero && GetWindowRect(source, out var bounds))
+        {
+            var visible = System.Drawing.Rectangle.Intersect(area, System.Drawing.Rectangle.FromLTRB(
+                bounds.Left, bounds.Top, bounds.Right, bounds.Bottom));
+            if (visible.Width >= Width * VisualTreeHelper.GetDpi(this).DpiScaleX &&
+                visible.Height >= Height * VisualTreeHelper.GetDpi(this).DpiScaleY) area = visible;
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         int width = (int)Math.Round(Width * dpi.DpiScaleX);
         int height = (int)Math.Round(Height * dpi.DpiScaleY);
