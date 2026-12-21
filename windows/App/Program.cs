@@ -10,21 +10,26 @@ using Forms = System.Windows.Forms;
 
 partial class Capture : Window
 {
-    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr handle, int id, uint modifiers, uint key);
-    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr handle, int id);
+    [DllImport("user32.dll")] protected static extern bool RegisterHotKey(IntPtr handle, int id, uint modifiers, uint key);
+    [DllImport("user32.dll")] protected static extern bool UnregisterHotKey(IntPtr handle, int id);
 
     [STAThread]
     static int Main(string[] args)
     {
         if (args is ["--smoke-test"]) return SmokeTest();
-        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\Blink.Native.Wake", out bool first);
+        return RunResident(@"Local\Blink.Native.Wake", "BlinkNative", path => new Capture(path));
+    }
+
+    protected static int RunResident(string eventName, string profile, Func<string, Capture> create)
+    {
+        using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, eventName, out bool first);
         if (!first) { wake.Set(); return 0; }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         try
         {
             var root = Directory.CreateDirectory(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BlinkNative"));
-            var window = new Capture(root.FullName);
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), profile));
+            var window = create(root.FullName);
             var registration = ThreadPool.RegisterWaitForSingleObject(wake,
                 (_, _) => window.Dispatcher.InvokeAsync(window.Open), null, Timeout.Infinite, false);
             window.Open();
@@ -37,14 +42,15 @@ partial class Capture : Window
 
     readonly string root;
     Notebook book;
-    readonly TextBox editor = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 115, Padding = new(8), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    protected readonly TextBox editor = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 115, Padding = new(8), VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     readonly CheckBox todo = new() { Content = "待办", VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 8) };
     readonly TextBox search = new() { Padding = new(5), ToolTip = "Ctrl+F 搜索，方向键选择，Ctrl+Shift+C 复制原文" };
     readonly ListBox recent = new();
-    readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application, Text = "Blink", ContextMenuStrip = new() };
+    protected readonly Forms.NotifyIcon tray = new() { Icon = System.Drawing.SystemIcons.Application, Text = "Blink", ContextMenuStrip = new() };
     readonly bool registered;
-    bool composing, loading, quitting;
+    protected bool composing;
+    bool loading, quitting;
 
     static Button ActionButton(string title, Action action)
     {
@@ -53,16 +59,44 @@ partial class Capture : Window
         return b;
     }
 
-    Capture(string directory)
+    protected Capture(string directory, bool trial = false)
     {
         root = directory;
         book = new(Path.Combine(root, "local.json"));
+        var heading = new TextBlock { FontSize = 16, Margin = new(0, 0, 0, 12) };
+        if (!trial) BuildFullView(heading);
+        else
+        {
+            WindowStyle = WindowStyle.None;
+            ResizeMode = ResizeMode.NoResize;
+            AllowsTransparency = true;
+            Background = System.Windows.Media.Brushes.Transparent;
+        }
+        SetupInput(trial);
+        SetupTray();
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        HwndSource.FromHwnd(handle).AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+        {
+            if (msg == 0x312 && w == 1) { handled = true; Open(); }
+            if (msg == 0x10D) composing = true;
+            if (msg == 0x10E) composing = false;
+            return IntPtr.Zero;
+        });
+        if (!trial)
+        {
+            registered = RegisterHotKey(handle, 1, 0x4003, 0x42);
+            heading.Text = registered ? "Blink   /   Ctrl+Alt+B 唤起" : "快捷键不可用，点击托盘图标唤起";
+        }
+        Application.Current.Exit += (_, _) => { if (registered) UnregisterHotKey(handle, 1); tray.Dispose(); };
+    }
+
+    void BuildFullView(TextBlock heading)
+    {
         Title = "Blink"; Width = 470; Height = 610; MinWidth = 360; MinHeight = 550; FontSize = 15;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         var panel = new DockPanel { Margin = new(16) };
         Content = panel;
         void Top(UIElement child) { DockPanel.SetDock(child, Dock.Top); panel.Children.Add(child); }
-        var heading = new TextBlock { FontSize = 16, Margin = new(0, 0, 0, 12) };
         Top(heading);
         Top(editor);
         var actions = new WrapPanel();
@@ -92,6 +126,10 @@ partial class Capture : Window
         Restore();
         editor.TextChanged += (_, _) => Persist();
         todo.Click += (_, _) => Persist();
+    }
+
+    void SetupInput(bool trial)
+    {
         TextCompositionManager.AddPreviewTextInputStartHandler(this, (_, _) => composing = true);
         TextCompositionManager.AddPreviewTextInputUpdateHandler(this, (_, e) => composing = e.TextComposition.CompositionText.Length > 0);
         AddHandler(TextCompositionManager.PreviewTextInputEvent, new TextCompositionEventHandler((_, _) => composing = false), true);
@@ -99,9 +137,9 @@ partial class Capture : Window
         {
             if (composing || e.Key == Key.ImeProcessed) return;
             if (e.IsRepeat && e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; return; }
-            if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+            if (!trial && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             { e.Handled = true; search.Focus(); search.SelectAll(); }
-            if (e.Key == Key.C && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
+            if (!trial && e.Key == Key.C && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             { e.Handled = true; Copy(); }
             if (search.IsKeyboardFocused && e.Key is Key.Down or Key.Up && recent.Items.Count > 0)
             {
@@ -109,11 +147,22 @@ partial class Capture : Window
                 recent.SelectedIndex = Math.Clamp(recent.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, recent.Items.Count - 1);
                 recent.ScrollIntoView(recent.SelectedItem);
             }
-            if (e.Key == Key.Escape) { e.Handled = true; Collapse(); }
+            if (e.Key == Key.Escape) { e.Handled = true; if (!trial || !e.IsRepeat) Collapse(); }
             if (editor.IsKeyboardFocused && e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control)
             { e.Handled = true; Save(); }
         };
-        Closing += (_, e) => { if (!quitting) { e.Cancel = true; Collapse(); } };
+        Closing += (_, e) =>
+        {
+            if (quitting) return;
+            e.Cancel = true;
+            // Do not call Hide from inside WPF's Closing event.
+            if (trial) Dispatcher.InvokeAsync(Collapse);
+            else Collapse();
+        };
+    }
+
+    void SetupTray()
+    {
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) Open(); };
         tray.ContextMenuStrip!.Items.Add("速记", null, (_, _) => Open());
         tray.ContextMenuStrip.Items.Add("退出", null, (_, _) =>
@@ -124,20 +173,17 @@ partial class Capture : Window
             Application.Current.Shutdown();
         });
         tray.Visible = true;
-        var handle = new WindowInteropHelper(this).EnsureHandle();
-        HwndSource.FromHwnd(handle).AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
-        {
-            if (msg == 0x312 && w == 1) { handled = true; Open(); }
-            if (msg == 0x10D) composing = true;
-            if (msg == 0x10E) composing = false;
-            return IntPtr.Zero;
-        });
-        registered = RegisterHotKey(handle, 1, 0x4003, 0x42);
-        heading.Text = registered ? "Blink   /   Ctrl+Alt+B 唤起" : "快捷键不可用，点击托盘图标唤起";
-        Application.Current.Exit += (_, _) => { if (registered) UnregisterHotKey(handle, 1); tray.Dispose(); };
     }
 
-    void Open()
+    // The layered window must not catch a click meant for Edge during fade-out.
+    protected static void SetClickThrough(IntPtr handle, bool enable)
+    {
+        const int transparent = 0x20;
+        int flags = GetStyle(handle, ExtendedStyle);
+        SetStyle(handle, ExtendedStyle, enable ? flags | transparent | NoActivate : flags & ~(transparent | NoActivate));
+    }
+
+    protected virtual void Open()
     {
         Show();
         WindowState = WindowState.Normal;
@@ -146,7 +192,7 @@ partial class Capture : Window
         else tray.ShowBalloonTip(2000, "Blink", "请点击任务栏中的 Blink 开始输入", Forms.ToolTipIcon.Info);
     }
 
-    void Collapse() { if (Persist()) Hide(); }
+    protected virtual void Collapse() { if (Persist()) Hide(); }
 
     void Restore()
     {
@@ -161,14 +207,14 @@ partial class Capture : Window
         status.Text = book.Owner == null ? "近期记录 · 仅本机" : $"账号 {book.Owner} · 待同步 {book.PendingWrites.Length}";
     }
 
-    bool Persist()
+    protected virtual bool Persist()
     {
         if (loading) return true;
         try { book.Edit(editor.Text, todo.IsChecked == true); return true; }
         catch { status.Text = "草稿未写入，请保留窗口并检查磁盘"; return false; }
     }
 
-    void Save()
+    protected virtual void Save()
     {
         if (composing || !Persist()) return;
         try { if (!book.Save()) return; }
