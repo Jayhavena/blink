@@ -17,6 +17,7 @@ export function VersionDialog({ onClose }: { onClose: () => void }) {
   const [status, setStatus] = useState<UpdateStatus | 'idle' | 'checking'>('idle')
   useEffect(() => { dialog.current?.showModal() }, [])
   const apkVersion = /\bBlinkAndroid\/(\d+\.\d+\.\d+)\b/.exec(navigator.userAgent)?.[1]
+  const canUpdateApk = apkVersion && navigator.userAgent.split(' ').includes('BlinkApkUpdate/1')
   const webView = /Android.*; wv\)/i.test(navigator.userAgent)
 
   return (
@@ -41,8 +42,16 @@ export function VersionDialog({ onClose }: { onClose: () => void }) {
           setStatus(await checkForUpdates())
         }}>
         <RefreshCw size={16} className={status === 'checking' ? 'motion-safe:animate-spin' : ''} />
-        检查更新
+        检查网页更新
       </button>
+      {canUpdateApk ? (
+        <a href="/__blink/check-apk"
+          className="mt-3 flex min-h-11 items-center justify-center rounded-xl border border-neutral-400">
+          检查 Android 安装包更新
+        </a>
+      ) : apkVersion && (
+        <p className="mt-3 leading-5">此版 APK 需先手动覆盖安装一次支持应用内更新的同签名新版。网页更新不会升级 APK。</p>
+      )}
     </dialog>
   )
 }

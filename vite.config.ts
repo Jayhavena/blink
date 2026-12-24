@@ -20,7 +20,11 @@ export default defineConfig({
       strategies: 'generateSW',
       registerType: 'autoUpdate',
       injectRegister: null,
-      workbox: { globPatterns: ['**/*.{html,js,css,json}'] },
+      workbox: {
+        globPatterns: ['**/*.{html,js,css,json}'],
+        // A direct bootstrap APK link must not navigate to the offline app shell.
+        navigateFallbackDenylist: [/^\/blink\/android\//],
+      },
       manifest: {
         name: 'Blink',
         short_name: 'Blink',

@@ -31,6 +31,7 @@ import java.nio.charset.StandardCharsets;
 public final class MainActivity extends Activity {
     private static final String HOME = "https://cheerful-halva-5a1150.netlify.app/";
     private static final int SAVE = 1;
+    private ApkUpdater updater;
     private WebView browser;
     private String pendingExport;
     private String pendingShare;
@@ -52,10 +53,16 @@ public final class MainActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
+        updater = new ApkUpdater(this);
         browser = new WebView(this);
         browser.setBackgroundColor(getColor(R.color.canvas));
         WebSettings settings = browser.getSettings();
-        settings.setUserAgentString(settings.getUserAgentString() + " BlinkAndroid/1.1.0");
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            settings.setUserAgentString(settings.getUserAgentString() + " BlinkAndroid/" + version + " BlinkApkUpdate/1");
+        } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+            throw new IllegalStateException(impossible);
+        }
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -152,6 +159,11 @@ public final class MainActivity extends Activity {
 
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
+            if ((HOME + "__blink/check-apk").equals(uri.toString())) {
+                if (request.isForMainFrame() && request.hasGesture() && pageReady && HOME.equals(view.getUrl()))
+                    updater.check();
+                return true;
+            }
             if (HOME.equals(uri.toString())) return false;
             if (request.isForMainFrame() && request.hasGesture()
                     && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) {
@@ -231,6 +243,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == ApkUpdater.PERMISSION && updater != null) {
+            updater.permissionReturned();
+            return;
+        }
         if (request != SAVE) return;
         String text = pendingExport;
         pendingExport = null;
@@ -262,7 +278,18 @@ public final class MainActivity extends Activity {
         browser = null;
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (updater != null) updater.resume();
+    }
+
+    @Override protected void onPause() {
+        if (updater != null) updater.pause();
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
+        if (updater != null) updater.destroy();
         releaseBrowser();
         super.onDestroy();
     }

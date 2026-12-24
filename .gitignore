@@ -8,6 +8,8 @@ coverage/
 
 # Environment variables (NEVER commit local secrets)
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 
@@ -24,3 +26,12 @@ Thumbs.db
 *.swp
 *.swo
 *.local
+
+# Android distribution is staged outside Git. Never publish a package via public/.
+*.apk
+*.apks
+*.aab
+*.jks
+*.keystore
+*.p12
+/public/blink/android/

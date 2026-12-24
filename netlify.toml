@@ -1,0 +1,6 @@
+[build]
+  publish = "dist"
+
+# Optional public release pin. Until configured this only builds the Web app.
+[context.production]
+  command = "npm run verify && node android/retain-release.mjs"
