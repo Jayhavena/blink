@@ -1,0 +1,35 @@
+<UserControl x:Class="SettingsPane" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Foreground="{DynamicResource Ink}" FontSize="14">
+    <UserControl.Resources><ResourceDictionary Source="LocalStyles.xaml"/></UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,6,12" MaxWidth="720">
+            <TextBlock Text="唤起速记" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,16"/>
+            <Border Background="{DynamicResource Field}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="8" Padding="14">
+                <StackPanel>
+                    <TextBlock x:Name="Status" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    <Button x:Name="Record" InputMethod.IsInputMethodEnabled="False" Background="{DynamicResource Paper}" Height="45" FontSize="15" Margin="0,12,0,10"/>
+                    <TextBlock x:Name="Message" TextWrapping="Wrap" MinHeight="44" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="Apply" Style="{StaticResource Primary}" Content="启用并试按" Margin="0,3,4,0"/>
+                        <Button x:Name="Disable" Content="仅用托盘" Margin="0,3,4,0"/>
+                        <Button x:Name="Undo" Content="撤销改键" Margin="0,3,0,0"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="外观与动效" FontSize="17" FontWeight="SemiBold" Margin="0,28,0,16"/>
+            <WrapPanel>
+                <TextBlock Text="应用主题" VerticalAlignment="Center" Margin="0,0,22,6"/>
+                <UniformGrid Rows="1" Margin="0,0,0,6">
+                    <Button x:Name="Follow" Content="跟随系统" Padding="6,7"/>
+                    <Button x:Name="Light" Content="浅色" Padding="6,7"/>
+                    <Button x:Name="Dark" Content="深色" Padding="6,7"/>
+                </UniformGrid>
+            </WrapPanel>
+            <Border Height="1" Background="{DynamicResource Rule}" Margin="0,14"/>
+            <CheckBox x:Name="Animation" Content="速记窗口动画" Foreground="{DynamicResource Ink}" VerticalContentAlignment="Center"/>
+            <TextBlock Text="呼出时轻移淡入，收起时淡出。尊重 Windows 动画设置。" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,5,0,0"/>
+            <TextBlock x:Name="Problem" TextWrapping="Wrap" Foreground="{DynamicResource Danger}" Margin="0,8,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

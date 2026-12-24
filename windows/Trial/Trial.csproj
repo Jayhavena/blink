@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AssemblyName>BlinkTrial</AssemblyName>
+    <ApplicationIcon>Blink.ico</ApplicationIcon>
+    <Version>0.3.0</Version>
+    <StartupObject>TrialCapture</StartupObject>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Blink.ico" />
+    <None Update="Lucide-LICENSE.txt;README.md" CopyToPublishDirectory="PreserveNewest"/>
+    <Compile Include="../App/*.cs" />
+    <ProjectReference Include="../Core/Core.csproj" />
+  </ItemGroup>
+</Project>
