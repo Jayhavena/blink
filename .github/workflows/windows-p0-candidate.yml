@@ -51,6 +51,40 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Payload check failed' }
           'Candidate only; Windows 11 user-device acceptance pending. No production deployment.' | Set-Content (Join-Path $out 'READ-ME.txt')
           Get-FileHash -Algorithm SHA256 -Path (Join-Path $out '*.exe'),(Join-Path $out '*.zip') | Format-Table -AutoSize | Out-String -Width 200 | Set-Content (Join-Path $out 'SHA256.txt')
+      - name: Exercise candidate installer and native UI in disposable Windows runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'blink-p0-candidate'
+          $data = Join-Path $env:LOCALAPPDATA 'BlinkQuickTrial'
+          if (Test-Path $data) { throw 'Unexpected existing Blink data on clean runner' }
+          New-Item -ItemType Directory -Path $data | Out-Null
+          $marker = Join-Path $data 'p0-install-test.txt'
+          'synthetic installer preservation check' | Set-Content $marker -Encoding utf8
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Blink'
+          if (Test-Path $installed) { throw 'Unexpected existing Blink installation' }
+          $setup = (Get-ChildItem (Join-Path $out '*-Setup-win-x64.exe')).FullName
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=desktopicon','/SP-' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installation failed: $($p.ExitCode)" }
+          $exe = Join-Path $installed 'BlinkTrial.exe'
+          if (-not (Test-Path $exe) -or -not (Test-Path $marker)) { throw 'Install payload or data marker missing' }
+          $shell = New-Object -ComObject WScript.Shell
+          $desktop = Join-Path ($shell.SpecialFolders.Item('Desktop')) 'Blink.lnk'
+          $start = Join-Path ($shell.SpecialFolders.Item('Programs')) 'Blink.lnk'
+          foreach ($link in @($desktop,$start)) {
+            if (-not (Test-Path $link)) { throw "Shortcut missing: $link" }
+            if ($shell.CreateShortcut($link).TargetPath -ne $exe) { throw "Shortcut target mismatch: $link" }
+          }
+          Write-Host 'PASS per-user setup, desktop and Start menu shortcuts, prior data retained'
+          $test = Start-Process -FilePath $exe -ArgumentList '--check-local' -PassThru
+          if (-not $test.WaitForExit(90000)) { $test.Kill(); throw 'Native UI self-check timed out' }
+          if ($test.ExitCode -ne 0) { throw "Native UI self-check failed: $($test.ExitCode)" }
+          Write-Host 'PASS native WPF packaged UI self-check'
+          $uninstaller = Join-Path $installed 'unins000.exe'
+          $p = Start-Process -FilePath $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path $exe) -or (Test-Path $desktop) -or (Test-Path $start) -or -not (Test-Path $marker)) { throw 'Uninstall or data preservation check failed' }
+          if ((Get-Content $marker -Raw).Trim() -ne 'synthetic installer preservation check') { throw 'Data marker changed' }
+          Write-Host 'PASS uninstall removed app and shortcuts while preserving prior data'
       - name: Retain unsigned candidate artifacts
         uses: actions/upload-artifact@v4
         with:
