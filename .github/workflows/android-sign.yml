@@ -1,0 +1,106 @@
+name: Blink Android signing
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: "Keep a signed candidate artifact (requires production web variables)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'Jayhavena/blink' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.apk.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Build and verify without signing credentials
+        id: apk
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' > /dev/null
+          if [[ "$CANDIDATE" == true ]]; then
+            bash android/build.sh --unsigned
+          else
+            bash android/build.sh --unsigned-smoke
+          fi
+          echo "digest=$(sha256sum android/dist/unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: android/dist/unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    if: github.repository == 'Jayhavena/blink' && github.ref == 'refs/heads/main' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-release
+    permissions: {}
+    steps:
+      # No checkout, npm hooks or project code on the signing runner.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Check input package before accessing the signer
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          sdkmanager 'build-tools;35.0.0' > /dev/null
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && -f unsigned.apk && ! -L unsigned.apk ]]
+          echo "$DIGEST  unsigned.apk" | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -c 4 unsigned.apk
+          "$tools/aapt2" dump badging unsigned.apk > "$RUNNER_TEMP/badging"
+          grep -q "^package: name='io.github.jayhavena.blink' " "$RUNNER_TEMP/badging"
+          head -n 1 "$RUNNER_TEMP/badging"
+      - name: Sign and compare with the original release certificate
+        env:
+          STORE_B64: ${{ secrets.BLINK_KEYSTORE_B64 }}
+          PASS_B64: ${{ secrets.BLINK_PASSWORD_B64 }}
+        run: |
+          set +x
+          set -euo pipefail
+          umask 077
+          test -n "$STORE_B64" && test -n "$PASS_B64" || exit 1
+          d=$(mktemp -d "$RUNNER_TEMP/blink.XXXXXXXX")
+          trap 'rm -rf -- "$d"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$d/release.p12"
+          printf '%s' "$PASS_B64" | base64 --decode > "$d/pass"
+          unset STORE_B64 PASS_B64
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" sign --ks "$d/release.p12" --ks-pass "file:$d/pass" \
+            --v4-signing-enabled false --out Blink.apk unsigned.apk
+          "$tools/apksigner" verify --verbose --print-certs Blink.apk > "$d/verification"
+          grep -Fxq 'Number of signers: 1' "$d/verification"
+          grep -Fxq 'Signer #1 certificate SHA-256 digest: acb17d5462178a0e73995adde2e6f044d93c5d15267e74567a95181545820aa6' "$d/verification"
+          "$tools/zipalign" -c 4 Blink.apk
+          echo "PASS: original Blink release certificate"
+          sha256sum Blink.apk
+      - name: Keep candidate only on explicit request
+        if: inputs.candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: blink-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: Blink.apk
+          if-no-files-found: error
+          retention-days: 1
