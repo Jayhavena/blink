@@ -3,13 +3,20 @@
 # Pass paths to a private PKCS12 keystore and its password file outside the repo.
 set -euo pipefail
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
-: "${BLINK_KEYSTORE:?Set BLINK_KEYSTORE}"
-: "${BLINK_PASSWORD_FILE:?Set BLINK_PASSWORD_FILE}"
+mode=${1:-local}
+case "$mode" in
+  local)
+    : "${BLINK_KEYSTORE:?Set BLINK_KEYSTORE}"
+    : "${BLINK_PASSWORD_FILE:?Set BLINK_PASSWORD_FILE}"
+    ;;
+  --unsigned|--unsigned-smoke) ;;
+  *) echo 'Unexpected build mode' >&2; exit 2 ;;
+esac
 export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
 platform="$ANDROID_HOME/platforms/android-35/android.jar"
 cd "$(dirname "$0")/.."
 npm run verify
-if ! grep -qE 'sb_publishable_[A-Za-z0-9_-]{15,}' dist/assets/*.js || ! grep -qE 'https://[a-z0-9]+[.]supabase[.]co' dist/assets/*.js; then
+if [[ "$mode" != --unsigned-smoke ]] && { ! grep -qE 'sb_publishable_[A-Za-z0-9_-]{15,}' dist/assets/*.js || ! grep -qE 'https://[a-z0-9]+[.]supabase[.]co' dist/assets/*.js; }; then
   echo 'Missing bundled Supabase configuration. Check .env.local.' >&2
   exit 1
 fi
@@ -27,6 +34,11 @@ jar cf "$work/classes.jar" -C "$work/classes" .
 d8 --release --min-api 28 --lib "$platform" --output "$work/dex" "$work/classes.jar"
 zip -qj "$work/base.apk" "$work/dex/classes.dex"
 zipalign -f 4 "$work/base.apk" "$work/aligned.apk"
+if [[ "$mode" != local ]]; then
+  mkdir -p android/dist
+  cp "$work/aligned.apk" android/dist/unsigned.apk
+  exit 0
+fi
 apksigner sign --ks "$BLINK_KEYSTORE" --ks-pass "file:$BLINK_PASSWORD_FILE" \
   --v4-signing-enabled false --out "$work/Blink.apk" "$work/aligned.apk"
 apksigner verify --verbose --print-certs "$work/Blink.apk"
