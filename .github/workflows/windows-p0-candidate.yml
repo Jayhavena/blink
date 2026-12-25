@@ -1,0 +1,64 @@
+name: Blink Windows 0.4.0 P0 candidate build
+
+on:
+  push:
+    branches: [feat/windows-0.4.0-install-sync]
+    paths: ['windows/**', '.github/workflows/windows-p0-candidate.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.405'
+      - name: Install pinned official Inno Setup compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.5.3.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_5_3/innosetup-6.5.3.exe' -OutFile $setup
+          if ((Get-FileHash -Algorithm SHA256 $setup).Hash.ToLowerInvariant() -ne '9345ee029faa0b7aed0818c3d5b227699ef9a496cce79e20c19eb9d6ef2e2c2d') { throw 'Unexpected compiler hash' }
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/SP-' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Inno Setup installation failed' }
+      - name: Prepare public Web client defaults only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $site = 'https://cheerful-halva-5a1150.netlify.app'
+          $html = (Invoke-WebRequest "$site/").Content
+          $match = [regex]::Match($html, 'src="(/assets/index-[A-Za-z0-9_-]+\.js)"')
+          if (-not $match.Success) { throw 'Public Web client bundle not found' }
+          $js = (Invoke-WebRequest ($site + $match.Groups[1].Value)).Content
+          $origins = @([regex]::Matches($js, 'https://[a-z0-9-]+\.supabase\.co') | ForEach-Object Value | Sort-Object -Unique)
+          $keys = @([regex]::Matches($js, 'sb_publishable_[A-Za-z0-9_-]{10,512}') | ForEach-Object Value | Sort-Object -Unique)
+          if ($origins.Count -ne 1 -or $keys.Count -ne 1) { throw 'Public client configuration ambiguous' }
+          @{ Project = $origins[0]; PublicKey = $keys[0] } | ConvertTo-Json -Compress | Set-Content (Join-Path $env:RUNNER_TEMP 'blink-public.json') -Encoding utf8
+      - name: Build candidate installer and portable package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:RUNNER_TEMP 'blink-p0-candidate'
+          & .\windows\Installer\build.ps1 -OutputDirectory $out -PublicCloudDefaults (Join-Path $env:RUNNER_TEMP 'blink-public.json')
+          python windows/Installer/check-installer.py --payload (Join-Path $out 'payload')
+          if ($LASTEXITCODE -ne 0) { throw 'Payload check failed' }
+          'Candidate only; Windows 11 user-device acceptance pending. No production deployment.' | Set-Content (Join-Path $out 'READ-ME.txt')
+          Get-FileHash -Algorithm SHA256 -Path (Join-Path $out '*.exe'),(Join-Path $out '*.zip') | Format-Table -AutoSize | Out-String -Width 200 | Set-Content (Join-Path $out 'SHA256.txt')
+      - name: Retain unsigned candidate artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Blink-Windows-0.4.0-P0-candidate
+          path: |
+            ${{ runner.temp }}/blink-p0-candidate/Blink-*-Setup-win-x64.exe
+            ${{ runner.temp }}/blink-p0-candidate/Blink-*-Offline-win-x64.zip
+            ${{ runner.temp }}/blink-p0-candidate/READ-ME.txt
+            ${{ runner.temp }}/blink-p0-candidate/SHA256.txt
+          if-no-files-found: error
+          retention-days: 7
