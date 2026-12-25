@@ -30,8 +30,8 @@ def require(condition: bool, message: str) -> None:
 def check_definition() -> None:
     iss = (HERE / "Blink.iss").read_text(encoding="utf-8-sig")
     app_id = re.search(r'^#define BlinkAppId "([^"]+)"$', iss, re.M).group(1)
-    identity = (TRIAL / "DesktopIdentity.cs").read_text()
-    entry = (TRIAL / "TrialCapture.cs").read_text()
+    identity = (TRIAL / "DesktopIdentity.cs").read_text(encoding="utf-8-sig")
+    entry = (TRIAL / "TrialCapture.cs").read_text(encoding="utf-8-sig")
     properties = configparser.ConfigParser(interpolation=None, comment_prefixes=(";",))
     # Inno sections after [Setup] use a different syntax from INI.
     setup = iss.split("[Setup]", 1)[1].split("[Languages]", 1)[0]
@@ -100,10 +100,10 @@ def check_payload(payload: Path) -> None:
     pe = struct.unpack_from("<I", app, 60)[0]
     require(app[:2] == b"MZ" and app[pe:pe + 6] == b"PE\0\0\x64\x86"
             and b"BlinkTrial.dll\0" in app, "not the x64 BlinkTrial apphost")
-    runtime = json.loads((payload / "BlinkTrial.runtimeconfig.json").read_text())["runtimeOptions"]
+    runtime = json.loads((payload / "BlinkTrial.runtimeconfig.json").read_text(encoding="utf-8-sig"))["runtimeOptions"]
     names = {framework["name"] for framework in runtime["includedFrameworks"]}
     require({"Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App"} <= names, "not self-contained")
-    deps = json.loads((payload / "BlinkTrial.deps.json").read_text())
+    deps = json.loads((payload / "BlinkTrial.deps.json").read_text(encoding="utf-8-sig"))
     target = deps["runtimeTarget"]["name"]
     require(target.endswith("/win-x64"), "wrong dependency target")
     for library in deps["targets"][target].values():
