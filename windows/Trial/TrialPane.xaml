@@ -55,7 +55,7 @@
                 <Button x:Name="Library" DockPanel.Dock="Right" Content="我的记录" Height="28" ToolTip="查记录、续写草稿或恢复删除内容"/>
                 <StackPanel x:Name="Grip" Orientation="Horizontal" Background="Transparent" VerticalAlignment="Stretch">
                     <Image Source="Blink.ico" Width="19" Height="19" Margin="9,0,0,0"/>
-                    <TextBlock Text="速记" Margin="8,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold"
+                    <TextBlock x:Name="ScopeLabel" Text="速记" ToolTip="当前记录空间" Margin="8,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold"
                                FontSize="15" Foreground="{DynamicResource Accent}"/>
 
                 </StackPanel>

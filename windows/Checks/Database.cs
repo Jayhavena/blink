@@ -53,6 +53,19 @@ static class Database
         catch (HttpRequestException e) when ((int?)e.StatusCode == 403) { }
         if (other.PendingWrites.Length != 1) throw new Exception();
         Console.WriteLine("PASS PostgreSQL RLS and RPC reject cross-account access");
+        // Exercise the new workbench adapter against the same disposable
+        // schema and RLS policy, not a production project.
+        var workbench = new TrialNotes(Path.Combine(root, "workbench-account"), a.Owner);
+        workbench.Save("workbench database test", "local-only quote");
+        var cloud = new TrialCloudClient(http);
+        await workbench.Sync(cloud, a, default);
+        var id = workbench.Find(Shelf.Saved, ["workbench", "database"]).Single().Saved!.Id;
+        await second.Sync(http, a, default);
+        if (second.Data.Notes.Single(n => n.Id == id).Content != "workbench database test") throw new Exception();
+        var workbenchOther = new TrialNotes(Path.Combine(root, "workbench-other"), b.Owner);
+        await workbenchOther.Sync(cloud, b, default);
+        if (workbenchOther.Find(Shelf.Saved, ["workbench", "database"]).Length != 0) throw new Exception();
+        Console.WriteLine("PASS workbench create reaches independent Web-compatible account, with RLS isolation");
     }
 
     public static async Task Otp(string port)

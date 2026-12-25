@@ -4,7 +4,7 @@ public partial class Notebook
 {
     void RequireLocal(int count)
     {
-        if (owner != null || Data.Notes.Length != count || Data.DeletedAt != null)
+        if (Data.CloudRevision != null || Data.Notes.Length != count || Data.DeletedAt != null)
             throw new InvalidOperationException("该条目已更改，请刷新列表。");
     }
 
@@ -27,7 +27,10 @@ public partial class Notebook
         if (string.IsNullOrWhiteSpace(Data.Draft) && string.IsNullOrWhiteSpace(Data.DraftQuote))
             throw new InvalidOperationException("请填写正文或摘录。");
         var note = new Note(Guid.NewGuid(), Data.Draft, at, false, Excerpt: Quotation(Data.DraftQuote));
-        Snapshot(Data with { Draft = "", DraftQuote = "", DraftAt = null, Notes = [note] });
+        // Account workspaces sync only a newly captured nonempty body. Excerpts are local.
+        bool linked = owner != null && !string.IsNullOrWhiteSpace(note.Content);
+        var queue = linked ? Enqueue(note.Id, new { content = note.Content.Trim(), isTodo = false, createdAt = at, updatedAt = at }) : PendingWrites;
+        Snapshot(Data with { Draft = "", DraftQuote = "", DraftAt = null, Notes = [note], Queue = queue, CloudRevision = linked ? 0L : null });
     }
 
     public void StageRevision(LocalEdit? change)
@@ -50,13 +53,13 @@ public partial class Notebook
 
     public void SetLocalDeletion(long? at)
     {
-        if (owner != null || Data.Notes.Length > 1) throw new InvalidOperationException();
+        if (Data.CloudRevision != null || Data.Notes.Length > 1) throw new InvalidOperationException();
         Snapshot(Data with { DeletedAt = at });
     }
 
     public void PurgeLocal()
     {
-        if (owner != null || Data.DeletedAt == null) throw new InvalidOperationException();
+        if (Data.CloudRevision != null || Data.DeletedAt == null) throw new InvalidOperationException();
         // Trash already contains the full snapshot. Remove it last so that an
         // interrupted purge cannot bring back a draft without its trash flag.
         foreach (var suffix in new[] { ".draft.new", ".new", ".draft", "" }) File.Delete(path + suffix);

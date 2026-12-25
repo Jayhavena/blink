@@ -1,0 +1,16 @@
+﻿Blink 安装完成 · 把灵感入口放在手边
+
+1. 保持安装结束页的「Launch Blink / 打开 Blink」已勾选，点击完成。
+2. Blink 打开后，右键 Windows 任务栏上的 Blink 图标，选择「固定到任务栏」。
+   或按 Windows 键搜索 Blink，再从搜索结果中右键选择「固定到任务栏」。
+3. 以后点击任务栏、桌面快捷方式、开始菜单或托盘图标，就能打开 Blink。
+4. 如果升级前正在使用便携版，先从托盘退出旧版；不要同时运行不同版本。
+
+Windows 由用户本人确认任务栏固定；安装程序不会替你修改任务栏排列。
+卸载前请从托盘退出 Blink；卸载保留本机笔记和草稿。
+
+---
+
+After installation, launch Blink and right-click its running taskbar icon.
+Choose Pin to taskbar (you can also search for Blink in Start and pin it there).
+The installer will not change your taskbar layout automatically.

@@ -7,7 +7,7 @@ public record Note(Guid Id, string Content, long CreatedAt, bool IsTodo, long? D
 }
 
 public record State(string Draft, bool Todo, Note[] Notes, Pending[]? Queue = null, Thought[]? Thoughts = null, Guid DraftVersion = default, Guid? Scope = null,
-    string DraftQuote = "", long? DeletedAt = null, LocalEdit? Revision = null, long? DraftAt = null);
+    string DraftQuote = "", long? DeletedAt = null, LocalEdit? Revision = null, long? DraftAt = null, long? CloudRevision = null);
 record DraftFile(Guid Version, string Text, bool Todo, Guid? Scope = null, string Quote = "", long? At = null);
 public record LocalEdit(string Body, string Quote, int Caret = 0);
 
@@ -30,7 +30,8 @@ public partial class Notebook(string path, Guid? owner = null)
         // Legacy snapshots had no scope. Pending operations still carry their owner.
         if (owner == Guid.Empty || state.Scope is Guid saved && saved != scope ||
             draft?.Scope is Guid edited && edited != scope ||
-            state.Queue?.Any(op => owner == null || op.Owner != owner) == true)
+            state.Queue?.Any(op => owner == null || op.Owner != owner) == true ||
+            state.CloudRevision != null && (owner == null || state.Scope != owner || state.Notes.Length != 1 || state.Revision != null))
             throw new InvalidDataException("本地数据与当前账号不匹配");
         state = state with { Scope = scope };
         return draft != null && draft.Version == state.DraftVersion

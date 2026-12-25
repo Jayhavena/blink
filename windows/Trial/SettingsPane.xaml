@@ -4,6 +4,17 @@
     <UserControl.Resources><ResourceDictionary Source="LocalStyles.xaml"/></UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,6,12" MaxWidth="720">
+            <TextBlock Text="跨设备同步" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,16"/>
+            <Border Background="{DynamicResource Field}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="8" Padding="14" Margin="0,0,0,22">
+                <StackPanel>
+                    <TextBlock x:Name="AccountStatus" Text="仅本机" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Text="账号空间中新记的正文才同步。草稿、摘录、此前的本机记录不会上传。" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="13" Margin="0,8,0,8"/>
+                    <WrapPanel>
+                        <Button x:Name="ManageAccount" Content="管理同步账号" Margin="0,0,5,3"/>
+                        <Button x:Name="SyncNow" Content="立即同步" IsEnabled="False" Margin="0,0,0,3"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
             <TextBlock Text="唤起速记" FontSize="17" FontWeight="SemiBold" Margin="0,6,0,16"/>
             <Border Background="{DynamicResource Field}" BorderBrush="{DynamicResource Rule}" BorderThickness="1" CornerRadius="8" Padding="14">
                 <StackPanel>

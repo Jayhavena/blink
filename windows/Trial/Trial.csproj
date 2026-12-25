@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>BlinkTrial</AssemblyName>
     <ApplicationIcon>Blink.ico</ApplicationIcon>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <StartupObject>TrialCapture</StartupObject>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -14,7 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Blink.ico" />
-    <None Update="Lucide-LICENSE.txt;README.md" CopyToPublishDirectory="PreserveNewest"/>
+    <None Update="Lucide-LICENSE.txt;README.md;SYNC.md" CopyToPublishDirectory="PreserveNewest"/>
     <Compile Include="../App/*.cs" />
     <ProjectReference Include="../Core/Core.csproj" />
   </ItemGroup>

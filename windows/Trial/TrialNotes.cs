@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 internal enum Shelf { Saved, Drafts, Trash }
 
@@ -14,6 +16,8 @@ internal sealed class TrialItem(Notebook book, long fallback)
     public string Quote => Saved?.Excerpt?.Quote ?? book.Data.DraftQuote;
     public LocalEdit? Edit => book.Data.Revision;
     public bool Draft => Saved == null;
+    public bool Cloud => book.CloudLinked;
+    public string CloudLabel => !Cloud ? "" : book.PendingWrites.Length > 0 ? "待同步" : "账号记录";
     public Shelf Shelf => book.Data.DeletedAt.HasValue ? Shelf.Trash : Draft ? Shelf.Drafts : Shelf.Saved;
     public long Time => Saved?.CreatedAt ?? book.Data.DraftAt ?? fallback;
     public long Order => book.Data.DeletedAt ?? Time;
@@ -49,6 +53,11 @@ internal sealed class TrialItem(Notebook book, long fallback)
 internal sealed class TrialNotes
 {
     readonly string folder;
+    readonly Guid? owner;
+    long cursor;
+    bool syncing;
+    public Guid? Owner => owner;
+    public int PendingCount => items.Sum(item => item.Book.PendingWrites.Length);
     readonly List<TrialItem> items = new();
     long lastDraft;
     public TrialItem? Current { get; private set; }
@@ -58,9 +67,12 @@ internal sealed class TrialNotes
     static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     public bool CanResume => Current == null && items.Any(x => x.Shelf == Shelf.Drafts);
 
-    public TrialNotes(string folder)
+    public TrialNotes(string folder, Guid? owner = null)
     {
         this.folder = folder;
+        this.owner = owner;
+        if (owner == Guid.Empty) throw new ArgumentException();
+        Directory.CreateDirectory(folder);
         var files = Directory.EnumerateFiles(folder, "trial-*.json*")
             .Where(p => p.EndsWith(".json") || p.EndsWith(".json.draft"))
             .GroupBy(p => p.EndsWith(".draft") ? p[..^6] : p);
@@ -70,7 +82,7 @@ internal sealed class TrialNotes
             try
             {
                 var at = new DateTimeOffset(group.Max(File.GetLastWriteTimeUtc)).ToUnixTimeMilliseconds();
-                var book = new Notebook(group.Key);
+                var book = new Notebook(group.Key, owner);
                 var state = book.Data;
                 if (state.Notes.Length > 1 || state.DraftQuote == null ||
                     state.Notes.Any(n => n?.Content == null) ||
@@ -83,6 +95,49 @@ internal sealed class TrialNotes
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
                 or JsonException or ArgumentOutOfRangeException) { Unreadable++; }
         }
+    }
+
+    Notebook NewBook() => new(Path.Combine(folder, $"trial-{Guid.NewGuid():N}.json"), owner);
+
+    public async Task Sync(TrialCloudClient client, Session session, CancellationToken cancel)
+    {
+        if (owner == null || owner != session.Owner || syncing) throw new InvalidOperationException("同步账号不匹配或正在同步。");
+        if (Unreadable > 0) throw new InvalidDataException("账号中有无法读取的文件，先保留原文件并暂停同步，避免重复记录。");
+        syncing = true;
+        try
+        {
+            foreach (var item in items.Where(i => i.Book.PendingWrites.Length > 0).ToArray())
+            {
+                while (item.Book.PendingWrites.FirstOrDefault() is Pending op)
+                {
+                    item.Book.ValidateTrialCreate(op);
+                    await client.Create(op, session, cancel);
+                    cancel.ThrowIfCancellationRequested();
+                    item.Book.AcknowledgeTrial(op);
+                    Changed?.Invoke();
+                }
+            }
+            var remote = await client.Pull(session, cursor, cancel);
+            foreach (var row in remote)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var known = items.SingleOrDefault(i => i.Saved?.Id == row.Id);
+                if (known == null)
+                {
+                    var book = NewBook();
+                    book.MirrorTrial(row);
+                    items.Add(new TrialItem(book, row.CreatedAt));
+                }
+                else if (known.Book.PendingWrites.Length == 0) known.Book.MirrorTrial(row);
+                else throw new InvalidDataException("远端记录与尚未确认的本地操作重叠。");
+            }
+            if (remote.Length > 0)
+            {
+                cursor = remote[^1].Revision;
+                Changed?.Invoke();
+            }
+        }
+        finally { syncing = false; }
     }
 
     public static bool Empty(string body, string quote) =>
@@ -106,7 +161,7 @@ internal sealed class TrialNotes
     public void Checkpoint(string body, string quote)
     {
         if (Empty(body, quote)) return;
-        var item = Current ?? new TrialItem(new Notebook(Path.Combine(folder, $"trial-{Guid.NewGuid():N}.json")), Now);
+        var item = Current ?? new TrialItem(NewBook(), Now);
         if (item.Body == body && item.Quote == quote) return;
         lastDraft = Math.Max(Now, lastDraft + 1);
         item.Book.StageLocal(body, quote, lastDraft);

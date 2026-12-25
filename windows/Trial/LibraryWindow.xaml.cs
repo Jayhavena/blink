@@ -17,7 +17,7 @@ public partial class LibraryWindow : Window
     internal bool OnSettings => SettingsHost.Visibility == Visibility.Visible;
     internal bool Composing => composing;
     bool narrow;
-    sealed record Summary(TrialItem Item, string Meta, string Preview, string Clip, bool Revision)
+    sealed record Summary(TrialItem Item, string Meta, string Preview, string Clip, bool Revision, long? CloudVersion)
     {
         public Visibility HasQuote => VisibleIf(Clip.Length > 0);
     }
@@ -289,7 +289,7 @@ public partial class LibraryWindow : Window
             buttons[i].Style = (Style)FindResource(i == (OnSettings ? 3 : (int)shelf) ? "Active" : "Quiet");
         Heading.Text = OnSettings ? "设置" : shelf == Shelf.Drafts ? "草稿" :
             shelf == Shelf.Trash ? "最近删除" : Search.Text.Length > 0 ? "搜索结果" : "我的记录";
-        Title = "Blink · " + Heading.Text;
+        Title = "Blink · " + Heading.Text + (notes.Owner != null ? " · 账号空间" : " · 仅本机");
         When.Content = Day.SelectedDate?.ToString("MM-dd") ?? "日期";
         Clear.Visibility = VisibleIf(Search.Text.Length > 0 || Day.SelectedDate != null);
     }
@@ -298,11 +298,12 @@ public partial class LibraryWindow : Window
     {
         bool revision = !item.Matches(words, false) && item.Matches(words, true);
         string tag = item == notes.Current ? "速记中" : item.Draft ? "草稿" :
-            revision ? "命中修改稿" : item.Edit != null ? "有修改稿" : "";
+            revision ? "命中修改稿" : item.Edit != null ? "有修改稿" : item.CloudLabel;
+        if (item.Cloud && item.Saved?.IsTodo == true) tag += item.Saved.DoneAt != null ? " · 已完成" : " · 待办";
         string body = revision ? item.Edit!.Body : item.Body;
         string quote = revision ? item.Edit!.Quote : item.Quote;
         return new(item, $"{item.Date:yyyy-MM-dd  HH:mm}     {tag}",
-            Workbench.Preview(body, words, 130), Workbench.Preview(quote, words, 72), revision);
+            Workbench.Preview(body, words, 130), Workbench.Preview(quote, words, 72), revision, item.Book.Data.CloudRevision);
     }
 
     void UpdatePreview()
@@ -331,9 +332,11 @@ public partial class LibraryWindow : Window
         {
             // Keep scroll position, text selection and live edits intact while capturing elsewhere.
             int count = Workbench.NewMatches(matches, Results.Items.Cast<Hit>().Select(h => h.Item));
-            if (count > 0)
+            bool cloudChanged = Results.Items.Cast<Hit>().Any(h => h.Item.Cloud &&
+                (!matches.Contains(h.Item) || Describe(h.Item, words) != h.Data));
+            if (count > 0 || cloudChanged)
             {
-                Pending.Content = $"{count} 条新匹配，点此查看";
+                Pending.Content = count > 0 ? $"{count} 条新匹配，点此查看" : "账号记录已更新，点此查看";
                 Pending.Visibility = Visibility.Visible;
             }
             return;
@@ -397,7 +400,7 @@ public partial class LibraryWindow : Window
     void Render()
     {
         var item = selected;
-        Stamp.Text = item == null ? "" : $"{item.Date:yyyy-MM-dd  HH:mm}  ·  {(item == notes.Current ? "速记中" : item.Draft ? "草稿" : "记录")}";
+        Stamp.Text = item == null ? "" : $"{item.Date:yyyy-MM-dd  HH:mm}  ·  {(item == notes.Current ? "速记中" : item.Draft ? "草稿" : item.Cloud ? item.CloudLabel : "仅本机")}";
         Details.Visibility = VisibleIf(item != null);
         Empty.Visibility = VisibleIf(item == null);
         Feedback("");
@@ -441,16 +444,17 @@ public partial class LibraryWindow : Window
         Versions.Visibility = VisibleIf(item.Edit != null || editing);
         Version.Text = editing ? "编辑中" : showRevision ? "修改稿 · 未保存" : item.Edit != null ? "有修改稿" : "";
         Versions.Content = editing ? "收起" : showRevision ? "查看原文" : "看修改稿";
-        Primary.Content = trash ? "恢复" : item.Draft ? item == notes.Current ? "回到速记" : "续写" :
+        Primary.Content = item.Cloud ? "继续为新记录" : trash ? "恢复" : item.Draft ? item == notes.Current ? "回到速记" : "续写" :
             editing ? "保存修改" : item.Edit == null ? "编辑" : "续改";
         Delete.Content = trash ? "彻底删除" : "删除";
-        Delete.Visibility = VisibleIf(!editing && item != notes.Current);
+        Delete.Visibility = VisibleIf(!item.Cloud && !editing && item != notes.Current);
         Discard.Visibility = VisibleIf(!trash && (editing || item.Edit != null));
         More.Visibility = VisibleIf(Delete.Visibility == Visibility.Visible || Discard.Visibility == Visibility.Visible);
         Body.Visibility = VisibleIf(editing || Body.Text.Length > 0);
         CopyBody.Visibility = VisibleIf(editing || Body.Text.Length > 0);
         CopyBody.Content = showRevision || editing ? "复制修改稿" : "复制正文";
         CopyBody.IsEnabled = editing || Body.Text.Length != 0;
+        if (item.Cloud) Feedback("账号正文只读；可继续为新记录，或在网页/手机编辑。摘录仅本机。");
         if (editing)
         {
             Feedback("Ctrl + S 保存修改");
@@ -463,6 +467,7 @@ public partial class LibraryWindow : Window
     {
         var item = selected;
         if (item == null || composing) return;
+        if (item.Cloud) { capture(item); return; }
         if (shelf == Shelf.Trash)
         {
             if (!Attempt(() => notes.ToggleTrash(item))) return;

@@ -12,8 +12,13 @@ using Forms = System.Windows.Forms;
 sealed partial class TrialCapture : Capture
 {
     [STAThread]
-    static int Main(string[] args) => args is ["--check-local"] ? CheckLocal() :
-        RunResident(@"Local\Blink.QuickTrial.Wake", "BlinkQuickTrial", path => new TrialCapture(path));
+    static int Main(string[] args)
+    {
+        if (args is ["--check-local"]) return CheckLocal();
+        DesktopIdentity.Register();
+        using var running = DesktopIdentity.MarkRunning();
+        return RunResident(DesktopIdentity.WakeEvent, "BlinkQuickTrial", path => new TrialCapture(path));
+    }
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
@@ -24,7 +29,7 @@ sealed partial class TrialCapture : Capture
         int x, int y, int width, int height, uint flags);
 
     readonly TrialPane pane = new();
-    readonly TrialNotes notes;
+    TrialNotes notes;
     readonly TranslateTransform move = new();
     readonly Forms.ToolStripMenuItem motion = new("窗口动画") { Checked = true, CheckOnClick = true };
     readonly Forms.ToolStripMenuItem key = new("设置快捷键…");
@@ -168,7 +173,8 @@ sealed partial class TrialCapture : Capture
         var issue = keys.Start();
         UpdateKey();
         if (issue != null) tray.ShowBalloonTip(2500, Title, issue, Forms.ToolTipIcon.Info);
-        notes.Changed += () => { if (!saving && !loading) UpdateResume(); };
+        notes.Changed += NotesChanged;
+        SetupCloud();
         UpdateActions();
     }
 
@@ -233,7 +239,10 @@ sealed partial class TrialCapture : Capture
         {
             var panel = new SettingsPane(keys, UpdateKey, SaveSettings);
             panel.Sync(preferences);
+            panel.ManageAccount.Click += (_, _) => OpenAccountDialog();
+            panel.SyncNow.Click += (_, _) => _ = RefreshCloud();
             library = new LibraryWindow(notes, FromLibrary, () => QuickOpen, panel, UpdateKey) { Icon = Icon };
+            UpdateCloudLabel();
             library.Closed += (_, _) =>
             {
                 library = null;
@@ -264,6 +273,14 @@ sealed partial class TrialCapture : Capture
 
     void FromLibrary(TrialItem? item)
     {
+        if (item?.Cloud == true)
+        {
+            if (QuickOpen && !Persist()) { RestoreQuick(); return; }
+            // An explicit continuation is a new note, not a concurrent edit.
+            BeginCapture(GetForegroundWindow(), null);
+            ChangeQuote(item.Body + (item.Quote.Length == 0 ? "" : "\r\n\r\n本机摘录\r\n" + item.Quote));
+            return;
+        }
         if (QuickOpen && (item == null || item == notes.Current))
         {
             RestoreQuick();
@@ -406,7 +423,11 @@ sealed partial class TrialCapture : Capture
         saving = true;
         try
         {
-            if (notes.Save(editor.Text, quote)) ReturnToSource(saved: true);
+            if (notes.Save(editor.Text, quote))
+            {
+                ReturnToSource(saved: true);
+                _ = Dispatcher.InvokeAsync(() => _ = RefreshCloud(), DispatcherPriority.Background);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
