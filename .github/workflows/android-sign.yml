@@ -34,7 +34,9 @@ jobs:
           CANDIDATE: ${{ inputs.candidate }}
         run: |
           set -euo pipefail
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' > /dev/null
+          # The ubuntu-24.04 image includes SDK 35, even when sdkmanager is off PATH.
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
           if [[ "$CANDIDATE" == true ]]; then
             bash android/build.sh --unsigned
           else
@@ -65,10 +67,10 @@ jobs:
           DIGEST: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
-          sdkmanager 'build-tools;35.0.0' > /dev/null
           [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && -f unsigned.apk && ! -L unsigned.apk ]]
           echo "$DIGEST  unsigned.apk" | sha256sum -c -
           tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$tools/apksigner"
           "$tools/zipalign" -c 4 unsigned.apk
           "$tools/aapt2" dump badging unsigned.apk > "$RUNNER_TEMP/badging"
           grep -q "^package: name='io.github.jayhavena.blink' " "$RUNNER_TEMP/badging"
